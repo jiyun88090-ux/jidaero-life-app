@@ -9,6 +9,7 @@ const paymentMethods = ['카드','현금'];
 const types = {expense:'지출',income:'수입',transfer:'이체'};
 const incomeCategories = ['수입','급여','부수입','이자·배당','기타 수입'];
 const transferCategories = ['이체'];
+const supportsRepeat = type => type==='expense'||type==='income';
 const categoriesFor = type => ({income:incomeCategories,transfer:transferCategories}[type] ?? categories);
 const categoryFor = (type, category) => {
  const allowed=categoriesFor(type);
@@ -96,14 +97,14 @@ function budget(rs, compact=false){
  return '<section class="panel budget-panel'+(compact?' budget-compact':'')+'"><div class="section-head"><h2>'+heading+'</h2><button class="subtle" '+action+'</button></div>'+overview+list+'</section>';
 }
 function fixedKey(record){
- return JSON.stringify([record.title.trim().replace(/\s+/g,' ').toLowerCase(),record.category,record.person]);
+ return JSON.stringify([record.title.trim().replace(/\s+/g,' ').toLowerCase(),record.type,categoryFor(record.type,record.category),record.person]);
 }
 function fixedForecast(){
  const periodStart=iso(cursor), periodEnd=iso(end());
  const series=new Map();
  const actual=new Map();
  for(const record of state.records){
-  if(record.type!=='expense'||record.date>periodEnd)continue;
+  if(!supportsRepeat(record.type)||record.date>periodEnd)continue;
   const id=fixedKey(record);
   if(record.date>=periodStart){
    const current=actual.get(id)??{amount:0,last:record};
@@ -125,17 +126,23 @@ function fixedForecast(){
 }
 function fixedPanel(compact=false){
  const items=fixedForecast();
- const recorded=items.reduce((total,item)=>total+(item.paid?.amount??0),0);
- const outstanding=items.reduce((total,item)=>total+(item.paid?0:item.amount),0);
- const heading='<div class="section-head"><h2 id="'+(compact?'fixed-home':'fixed-detail')+'">월 고정비 예상</h2>'+(compact?'<button class="subtle" data-action="fixed-details">자세히</button>':'')+'</div>';
- if(!items.length)return '<section class="panel fixed-panel">'+heading+'<p class="fixed-note muted">지출에서 매월 반복 표시를 체크하면 여기에 모여요.</p></section>';
- const overview='<div class="fixed-overview"><strong>'+won(recorded+outstanding)+'</strong><small>기록 완료 '+won(recorded)+' · 남은 예상 '+won(outstanding)+'</small></div>';
- if(compact)return '<section class="panel fixed-panel">'+heading+overview+'</section>';
- const list=items.map(({record,paid,date,amount})=>{
-  const action=paid?'data-id="'+esc(paid.last.id)+'"':'data-fixed="'+esc(record.id)+'"';
-  return '<div class="fixed-row"><div><strong>'+esc(record.title)+'</strong><small>'+esc(record.category)+' · '+esc(record.person)+' · '+(paid?'기록 완료':dayLabel(date)+' 예상')+'</small></div><div><strong>'+won(amount)+'</strong><button class="subtle" '+action+'>'+ (paid?'기록 보기':'기록하기')+'</button></div></div>';
+ const heading='<div class="section-head"><h2 id="'+(compact?'fixed-home':'fixed-detail')+'">월 반복 수입·지출</h2>'+(compact?'<button class="subtle" data-action="fixed-details">자세히</button>':'')+'</div>';
+ if(!items.length)return '<section class="panel fixed-panel">'+heading+'<p class="fixed-note muted">수입이나 지출에서 매월 반복 표시를 체크하면 여기에 모여요.</p></section>';
+ const groups=[['income','고정 수입 예상'],['expense','고정 지출 예상']].map(([type,label])=>{
+  const matching=items.filter(item=>item.record.type===type);
+  if(!matching.length)return '';
+  const recorded=matching.reduce((total,item)=>total+(item.paid?.amount??0),0);
+  const outstanding=matching.reduce((total,item)=>total+(item.paid?0:item.amount),0);
+  const overview='<div class="fixed-overview"><small>'+label+'</small><strong class="'+type+'">'+won(recorded+outstanding)+'</strong><small>기록 완료 '+won(recorded)+' · 남은 예상 '+won(outstanding)+'</small></div>';
+  if(compact)return overview;
+  const list=matching.map(({record,paid,date,amount})=>{
+   const action=paid?'data-id="'+esc(paid.last.id)+'"':'data-fixed="'+esc(record.id)+'"';
+   return '<div class="fixed-row"><div><strong>'+esc(record.title)+'</strong><small>'+esc(categoryFor(type,record.category))+' · '+esc(record.person)+' · '+(paid?'기록 완료':dayLabel(date)+' 예상')+'</small></div><div><strong>'+won(amount)+'</strong><button class="subtle" '+action+'>'+(paid?'기록 보기':'기록하기')+'</button></div></div>';
+  }).join('');
+  return overview+list;
  }).join('');
- return '<section class="panel fixed-panel fixed-list">'+heading+overview+list+'<p class="fixed-note muted">최근 반복 기록을 기준으로 계산해요. 예상액은 거래를 저장하면 실제 지출과 예산에 반영돼요.</p></section>';
+ const note=compact?'':'<p class="fixed-note muted">최근 반복 기록을 기준으로 계산해요. 거래를 저장하면 실제 수입·지출에 반영돼요.</p>';
+ return '<section class="panel fixed-panel'+(compact?'':' fixed-list')+'">'+heading+groups+note+'</section>';
 }
 function calendar(rs){
  const active=new Set(rs.map(r=>r.date)), days=[];
@@ -175,7 +182,7 @@ function options(items,value){return items.map(item=>'<option'+(item===value?' s
 function updateRecordCategory(){
  const {type,category}=document.querySelector('#form').elements;
  category.innerHTML=options(categoriesFor(type.value),categoryFor(type.value,category.value));
- document.querySelector('#repeat-field').hidden=type.value!=='expense';
+ document.querySelector('#repeat-field').hidden=!supportsRepeat(type.value);
 }
 function openRecord(r, draft=false){
  const type=r?.type??'expense';
@@ -185,7 +192,7 @@ function openRecord(r, draft=false){
   : [...paymentMethods, account];
  budgetMode=false;editing=draft?null:r?.id??null;photo=r?.photo??null;
  $('#form-title').textContent=editing?'기록 상세':'새 기록';$('#remove').hidden=!editing;$('#error').textContent='';
- $('#fields').innerHTML='<div class="field-grid"><label>유형<select name="type">'+Object.entries(types).map(([k,v])=>'<option value="'+k+'"'+(k===r?.type?' selected':'')+'>'+v+'</option>').join('')+'</select></label><label>금액<input name="amount" type="text" inputmode="numeric" required value="'+formatAmount(String(r?.amount??''))+'"></label><label class="full">거래 이름<input name="title" required maxlength="80" value="'+esc(r?.title)+'"></label><label>날짜<input name="date" type="date" required value="'+esc(r?.date??(key()===iso(anchor).slice(0,7)?today:iso(cursor)))+'"></label><label>항목<select name="category">'+options(categoriesFor(type),categoryFor(type,r?.category))+'</select></label><label>결제한 사람<select name="person">'+options(['아내','남편'],r?.person)+'</select></label><label>계좌·결제수단<select name="account">'+options(accountOptions,account)+'</select></label><label class="full">메모<textarea name="memo" maxlength="500">'+esc(r?.memo)+'</textarea></label><label class="full">사진 첨부<input name="photo" type="file" accept="image/*"></label><div class="full" id="photo-preview">'+(r?img(r,'preview-photo'):'')+'</div><label class="full" id="repeat-field"><span><input style="width:auto;min-height:0" name="repeat" type="checkbox" '+(r?.repeat?'checked':'')+'> 매월 반복 표시</span><small>월 고정비 예상에 포함돼요.</small></label></div>'+(r?.source?'<p class="note muted">'+esc(r.source)+'</p>':'');
+ $('#fields').innerHTML='<div class="field-grid"><label>유형<select name="type">'+Object.entries(types).map(([k,v])=>'<option value="'+k+'"'+(k===r?.type?' selected':'')+'>'+v+'</option>').join('')+'</select></label><label>금액<input name="amount" type="text" inputmode="numeric" required value="'+formatAmount(String(r?.amount??''))+'"></label><label class="full">거래 이름<input name="title" required maxlength="80" value="'+esc(r?.title)+'"></label><label>날짜<input name="date" type="date" required value="'+esc(r?.date??(key()===iso(anchor).slice(0,7)?today:iso(cursor)))+'"></label><label>항목<select name="category">'+options(categoriesFor(type),categoryFor(type,r?.category))+'</select></label><label>결제한 사람<select name="person">'+options(['아내','남편'],r?.person)+'</select></label><label>계좌·결제수단<select name="account">'+options(accountOptions,account)+'</select></label><label class="full">메모<textarea name="memo" maxlength="500">'+esc(r?.memo)+'</textarea></label><label class="full">사진 첨부<input name="photo" type="file" accept="image/*"></label><div class="full" id="photo-preview">'+(r?img(r,'preview-photo'):'')+'</div><label class="full" id="repeat-field"><span><input style="width:auto;min-height:0" name="repeat" type="checkbox" '+(r?.repeat?'checked':'')+'> 매월 반복 표시</span><small>다음 기간의 고정 수입·지출 예상에 포함돼요.</small></label></div>'+(r?.source?'<p class="note muted">'+esc(r.source)+'</p>':'');
  updateRecordCategory();
  $('#dialog').showModal();
 }
@@ -238,7 +245,7 @@ $('#form').addEventListener('submit',async e=>{
    if(file?.size){try{photo=await compress(file);}catch{throw new Error('이 사진을 읽을 수 없어요. JPG나 PNG 사진으로 다시 시도해 주세요.');}}
    const record={...Object.fromEntries(['type','title','date','category','person','account','memo'].map(k=>[k,String(data.get(k)).trim()])),id:editing??(globalThis.crypto?.randomUUID?.()??String(Date.now())),amount,photo,sample:!photo&&!!previous?.sample,source:previous?.source??'',repeat:data.has('repeat'),repeatStopped:!data.has('repeat')&&!!(previous?.repeat||previous?.repeatStopped)};
    record.category=categoryFor(record.type,record.category);
-   record.repeat=record.type==='expense'&&record.repeat;
+   record.repeat=supportsRepeat(record.type)&&record.repeat;
    if(!record.title)throw new Error('거래 이름을 입력해 주세요.');
    next.records=next.records.filter(r=>r.id!==record.id).concat(record);
   }
