@@ -47,3 +47,11 @@
 @media(min-width:701px) {
  .gallery {grid-template-columns:repeat(auto-fill,minmax(185px,240px))}
 }
+#nav {grid-template-columns:repeat(5,minmax(0,1fr))}
+[data-tab="assets"] .tab-character {background-position:-132px -9px}
+#period[hidden] {display:none}
+.asset-group {margin-top:16px}
+.asset-group h3 {margin:0 0 4px;font-size:1rem}
+.asset-empty {padding:8px 0}
+#asset-error {color:#a92f4d;margin-top:8px}
+@media(max-width:480px) {#nav button {flex-direction:column;gap:0;font-size:.875rem}}

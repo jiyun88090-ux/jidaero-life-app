@@ -159,10 +159,98 @@ function stats(rs){
   return '<div class="budget-row"><div class="section-head"><strong>'+c+'</strong><strong>'+won(value)+'</strong></div>'+bar(value,total)+'</div>';
  }).join('')+'</section>';
 }
+const assetKinds = {
+ bank:'통장',cash:'현금',deposit:'적금·예금',investment:'투자',other:'기타 자산',
+ card:'카드 미결제',loan:'대출',debt:'기타 부채'
+};
+const isDebt = kind => ['card','loan','debt'].includes(kind);
+let editingAsset = null;
+function assetsPanel(){
+ const items=state.assets;
+ if(!items)return '<section class="panel"><h2>자산</h2><p class="empty">자산을 불러오지 못했어요. 페이지를 새로고침해 주세요.</p></section>';
+ const balances=items.reduce((totals,item)=>{
+  totals[isDebt(item.kind)?1:0]+=item.amount;
+  return totals;
+ },[0,0]);
+ const totals=[['총자산',balances[0]],['총부채',balances[1]],['순자산',balances[0]-balances[1]]];
+ const summary='<div class="summary">'+totals.map(([title,value])=>'<div class="metric"><span>'+title+'</span><strong>'+won(value)+'</strong></div>').join('')+'</div>';
+ const groups=[[false,'보유 자산'],[true,'갚을 금액']].map(([debt,title])=>{
+  const list=items.filter(item=>isDebt(item.kind)===debt).sort((a,b)=>a.name.localeCompare(b.name,'ko'));
+  return '<div class="asset-group"><h3>'+title+'</h3>'+(list.map(item=>'<button class="row" data-asset="'+esc(item.id)+'"><span class="tx"><strong>'+esc(item.name)+'</strong><small>'+esc(assetKinds[item.kind])+' · '+esc(item.person)+' · '+esc(item.date)+' 기준</small></span><strong class="amount '+(debt?'expense':'income')+'">'+won(item.amount)+'</strong></button>').join('')||'<p class="muted asset-empty">등록한 항목이 없어요.</p>')+'</div>';
+ }).join('');
+ return summary+'<section class="panel"><div class="section-head"><h2>자산과 부채</h2><button class="primary" data-asset-add>＋ 추가</button></div><p class="note muted">현재 잔액이나 미결제액을 직접 입력해 관리해요.</p>'+groups+'</section>';
+}
+function openAsset(item){
+ const form=$('#asset-form');
+ editingAsset=item?.id??null;
+ $('#asset-title').textContent=item?'자산 수정':'자산 추가';
+ $('#asset-error').textContent='';
+ $('#asset-remove').hidden=!item;
+ form.elements.kind.value=item?.kind??'bank';
+ form.elements.name.value=item?.name??'';
+ form.elements.amount.value=formatAmount(String(item?.amount??''));
+ form.elements.person.value=item?.person??'공동';
+ form.elements.date.value=item?.date??today;
+ form.elements.memo.value=item?.memo??'';
+ updateAssetAmountLabel();
+ $('#asset-dialog').showModal();
+}
+function updateAssetAmountLabel(){
+ $('#asset-amount-label').textContent=isDebt($('#asset-form').elements.kind.value)?'갚을 금액':'현재 잔액';
+}
+$('#asset-form').addEventListener('change',event=>{
+ if(event.target.name==='kind')updateAssetAmountLabel();
+});
+$('#asset-form').addEventListener('input',event=>{
+ if(event.target.name==='amount'&&!event.isComposing)formatAmountInput(event.target);
+});
+$('#asset-form').addEventListener('compositionend',event=>{
+ if(event.target.name==='amount')formatAmountInput(event.target);
+});
+$('#asset-close').onclick=()=>$('#asset-dialog').close();
+$('#asset-form').addEventListener('submit',async event=>{
+ event.preventDefault();
+ const form=event.currentTarget, data=new FormData(form);
+ const submit=form.querySelector('[type=submit]');
+ const raw=String(data.get('amount')).replace(/[,\s]/g,'');
+ const amount=Number(raw);
+ const name=String(data.get('name')).trim();
+ const error=$('#asset-error');
+ error.textContent='';
+ if(!name||!/^\d+$/.test(raw)||!Number.isSafeInteger(amount)||amount>999999999999){
+  error.textContent='이름과 잔액을 확인해 주세요. 금액은 0원부터 입력할 수 있어요.';
+  return;
+ }
+ const id=editingAsset??crypto.randomUUID();
+ const item={id,name,amount,...Object.fromEntries(['kind','person','date','memo'].map(key=>[key,String(data.get(key)).trim()]))};
+ submit.disabled=true;
+ try{
+  await sharedLedger.saveAsset(item);
+  $('#asset-dialog').close();
+  notify('저장했어요.');
+ }catch{
+  error.textContent='자산을 저장하지 못했어요. 다시 시도해 주세요.';
+ }finally{submit.disabled=false;}
+});
+$('#asset-remove').onclick=async event=>{
+ const id=editingAsset;
+ if(!id||!confirm('이 자산 항목을 삭제할까요?'))return;
+ const button=event.currentTarget;
+ button.disabled=true;
+ try{
+  await sharedLedger.deleteAsset(id);
+  $('#asset-dialog').close();
+  notify('삭제했어요.');
+ }catch{$('#asset-error').textContent='자산을 삭제하지 못했어요.';}
+ finally{button.disabled=false;}
+};
+
 function render(){
  $('#period').textContent=iso(cursor).replaceAll('-','.')+' ~ '+iso(end()).slice(5).replace('-','.');
  document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-current',String(b.dataset.tab===tab)));
  const rs=rows();
+ $('#period').hidden=tab==='assets';
+ if(tab==='assets'){$('#content').innerHTML=assetsPanel();return;}
  if(tab==='budget'){$('#content').innerHTML=fixedPanel()+budget(rs);return;}
  if(tab==='stats'){$('#content').innerHTML=summary(rs)+stats(rs);return;}
  if(tab==='memories'){
@@ -264,6 +352,8 @@ $('#nav').onclick=e=>{const b=e.target.closest('[data-tab]');if(b&&state){tab=b.
 for(const [id,delta] of [['prev',-1],['next',1]])$('#'+id).onclick=()=>{if(state){cursor=makeDate(cursor.getUTCFullYear(),cursor.getUTCMonth()+delta,17);selectedDay='';render();}};
 $('#content').onclick=e=>{
  const b=e.target.closest('button');if(!b)return;
+ if('assetAdd' in b.dataset){openAsset();return;}
+ if(b.dataset.asset){const item=state.assets?.find(asset=>asset.id===b.dataset.asset);if(item)openAsset(item);return;}
  if(b.dataset.id)openRecord(state.records.find(r=>r.id===b.dataset.id));
  if(b.dataset.action==='budget')openBudget();
  if(b.dataset.action==='fixed-details'){
@@ -294,7 +384,7 @@ $('#content').oninput=e=>{
 };
 $('#content').onchange=e=>{if(e.target.id==='person'){person=e.target.value;render();}};
 async function startSharedLedger(){
- const {connectLedger}=await import('./shared-ledger.js');
+ const {connectLedger}=await import('./shared-ledger.js?v=assets');
  sharedLedger=await connectLedger({
   showLedger(data){
    state=data;
@@ -305,6 +395,7 @@ async function startSharedLedger(){
   hideLedger(){
    state=null;
    if($('#dialog').open)$('#dialog').close();
+   if($('#asset-dialog').open)$('#asset-dialog').close();
    $('#content').replaceChildren();
    $('#toast').textContent='';
    $('#ledger-app').hidden=true;

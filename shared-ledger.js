@@ -23,6 +23,7 @@ export async function connectLedger({showLedger, hideLedger}) {
   const db = store.getFirestore(app);
   const records = store.collection(db, 'ledgerRecords');
   const budgets = store.collection(db, 'ledgerBudgets');
+  const assets = store.collection(db, 'ledgerAssets');
   let cleanup = [];
   let generation = 0;
   let writable = false;
@@ -73,27 +74,42 @@ export async function connectLedger({showLedger, hideLedger}) {
       return;
     }
     if (attempt !== generation) return;
-    let currentRecords, currentBudgets;
+    let currentRecords, currentBudgets, currentAssets=null;
     function publish() {
       if (attempt !== generation || !currentRecords || !currentBudgets) return;
       writable = true;
-      showLedger({records: currentRecords, budgets: currentBudgets});
+      showLedger({records: currentRecords, budgets: currentBudgets, assets: currentAssets});
     }
-    const listen = (path, apply) => store.onSnapshot(path, {includeMetadataChanges:true}, snapshot => {
+    const listen = (path, apply, optional=false) => store.onSnapshot(path, {includeMetadataChanges:true}, snapshot => {
       if (!snapshot.metadata.fromCache || writable) {
         apply(snapshot.docs);
         publish();
       }
-    }, error => { if (attempt === generation) fail(error); });
+    }, error => {
+      if (attempt !== generation) return;
+      if (optional) {currentAssets=null;publish();return;}
+      fail(error);
+    });
     cleanup.push(listen(records, docs => {
       currentRecords = docs.map(doc => doc.data());
     }));
     cleanup.push(listen(budgets, docs => {
       currentBudgets = Object.fromEntries(docs.map(doc => [doc.id, doc.data().values]));
     }));
+    cleanup.push(listen(assets, docs => {
+      currentAssets = docs.map(doc => doc.data());
+    }, true));
   });
 
   return {
+    async saveAsset(item) {
+      if (!writable) throw new Error('sign-in required');
+      await store.setDoc(store.doc(assets,item.id),item);
+    },
+    async deleteAsset(id) {
+      if (!writable) throw new Error('sign-in required');
+      await store.deleteDoc(store.doc(assets,id));
+    },
     async save(previous, next) {
       if (!writable) throw new Error('먼저 허용된 Google 계정으로 로그인해 주세요.');
       const batch = store.writeBatch(db);
