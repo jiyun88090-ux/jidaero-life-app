@@ -1,0 +1,114 @@
+import {firebaseConfig} from './firebase-config.js';
+
+const sdk = 'https://www.gstatic.com/firebasejs/12.5.0/';
+const changed = (before, after) => JSON.stringify(before) !== JSON.stringify(after);
+
+export async function connectLedger({showLedger, hideLedger}) {
+  const login = document.querySelector('#google-login');
+  const logout = document.querySelector('#google-logout');
+  const message = document.querySelector('#login-message');
+
+  if (!firebaseConfig) {
+    message.textContent = '두 분의 계정 연결을 준비 중이에요.';
+    return;
+  }
+
+  const [{initializeApp}, authSDK, store] = await Promise.all([
+    import(sdk + 'firebase-app.js'),
+    import(sdk + 'firebase-auth.js'),
+    import(sdk + 'firebase-firestore.js')
+  ]);
+  const app = initializeApp(firebaseConfig);
+  const auth = authSDK.getAuth(app);
+  const db = store.getFirestore(app);
+  const records = store.collection(db, 'ledgerRecords');
+  const budgets = store.collection(db, 'ledgerBudgets');
+  let cleanup = [];
+  let generation = 0;
+  let writable = false;
+
+  function reset() {
+    generation += 1;
+    writable = false;
+    for (const unsubscribe of cleanup) unsubscribe();
+    cleanup = [];
+    hideLedger();
+  }
+
+  const provider = new authSDK.GoogleAuthProvider();
+  provider.setCustomParameters({prompt: 'select_account'});
+  login.hidden = false;
+  login.onclick = async () => {
+    login.disabled = true;
+    try {
+      await authSDK.signInWithPopup(auth, provider);
+    } catch (error) {
+      if (error.code !== 'auth/popup-closed-by-user') {
+        message.textContent = '로그인 창을 열 수 없어요. 브라우저에서 팝업을 허용하고 다시 눌러 주세요.';
+      }
+    } finally {
+      login.disabled = false;
+    }
+  };
+  logout.onclick = () => authSDK.signOut(auth);
+
+  function fail(error) {
+    reset();
+    message.textContent = error.code === 'permission-denied'
+      ? '이 Google 계정에는 가계부 접근 권한이 없어요.'
+      : '가계부를 불러오지 못했어요. 연결을 확인하고 페이지를 새로고침해 주세요.';
+    login.hidden = false;
+  }
+
+  authSDK.onAuthStateChanged(auth, async user => {
+    reset();
+    const attempt = generation;
+    login.hidden = !!user;
+    message.textContent = user ? '가계부 접근 권한을 확인하고 있어요.' : '허용된 Google 계정으로 로그인하세요.';
+    if (!user) return;
+    try {
+      await store.getDocFromServer(store.doc(db, 'ledgerAccess', 'check'));
+    } catch (error) {
+      if (attempt === generation) fail(error);
+      return;
+    }
+    if (attempt !== generation) return;
+    let currentRecords, currentBudgets;
+    function publish() {
+      if (attempt !== generation || !currentRecords || !currentBudgets) return;
+      writable = true;
+      showLedger({records: currentRecords, budgets: currentBudgets});
+    }
+    const listen = (path, apply) => store.onSnapshot(path, {includeMetadataChanges:true}, snapshot => {
+      if (!snapshot.metadata.fromCache || writable) {
+        apply(snapshot.docs);
+        publish();
+      }
+    }, error => { if (attempt === generation) fail(error); });
+    cleanup.push(listen(records, docs => {
+      currentRecords = docs.map(doc => doc.data());
+    }));
+    cleanup.push(listen(budgets, docs => {
+      currentBudgets = Object.fromEntries(docs.map(doc => [doc.id, doc.data().values]));
+    }));
+  });
+
+  return {
+    async save(previous, next) {
+      if (!writable) throw new Error('먼저 허용된 Google 계정으로 로그인해 주세요.');
+      const batch = store.writeBatch(db);
+      const oldRecords = new Map(previous.records.map(record => [record.id, record]));
+      const newRecords = new Map(next.records.map(record => [record.id, record]));
+      for (const [id, record] of newRecords) {
+        if (changed(oldRecords.get(id), record)) batch.set(store.doc(records, id), record);
+      }
+      for (const id of oldRecords.keys()) {
+        if (!newRecords.has(id)) batch.delete(store.doc(records, id));
+      }
+      for (const [period, values] of Object.entries(next.budgets)) {
+        if (changed(previous.budgets[period], values)) batch.set(store.doc(budgets, period), {values});
+      }
+      await batch.commit();
+    }
+  };
+}
