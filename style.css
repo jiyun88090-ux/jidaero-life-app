@@ -38,3 +38,4 @@
 #install-help ul {padding-inline-start:1.25rem;margin-bottom:0}
 #install-help li+li {margin-top:10px}
 @media(max-width:460px) {.header-actions {flex-wrap:wrap;justify-content:flex-end} .header-actions button {font-size:.86rem}}
+#repeat-field[hidden] {display:none}

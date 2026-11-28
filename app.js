@@ -7,6 +7,13 @@ const categories = [
 ];
 const paymentMethods = ['카드','현금'];
 const types = {expense:'지출',income:'수입',transfer:'이체'};
+const incomeCategories = ['수입','급여','부수입','이자·배당','기타 수입'];
+const transferCategories = ['이체'];
+const categoriesFor = type => ({income:incomeCategories,transfer:transferCategories}[type] ?? categories);
+const categoryFor = (type, category) => {
+ const allowed=categoriesFor(type);
+ return allowed.includes(category)?category:allowed[0];
+};
 const defaultBudget = categories.map(() => 0);
 const esc = v => String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const won = v => v.toLocaleString('ko-KR')+'원';
@@ -39,7 +46,7 @@ function list(rs){
  return rs.map(r=>{
   const heading=last===r.date?'':'<div class="day">'+dayLabel(r.date)+'</div>';
   last=r.date;
-  return heading+'<button class="row" data-id="'+esc(r.id)+'">'+img(r,'thumb')+'<span class="tx"><strong>'+esc(r.title)+'</strong><small>'+[r.person,r.category,r.account,r.source,r.repeat?'매월 반복':''].filter(Boolean).map(esc).join(' · ')+'</small></span><strong class="amount '+r.type+'">'+({expense:'−',income:'+',transfer:''}[r.type])+won(r.amount)+'</strong></button>';
+  return heading+'<button class="row" data-id="'+esc(r.id)+'">'+img(r,'thumb')+'<span class="tx"><strong>'+esc(r.title)+'</strong><small>'+[r.person,categoryFor(r.type,r.category),r.account,r.source,r.repeat?'매월 반복':''].filter(Boolean).map(esc).join(' · ')+'</small></span><strong class="amount '+r.type+'">'+({expense:'−',income:'+',transfer:''}[r.type])+won(r.amount)+'</strong></button>';
  }).join('')||'<p class="empty">이 기간에 해당하는 기록이 없어요.</p>';
 }
 function summary(rs){
@@ -140,7 +147,7 @@ function render(){
   const memories=rs.filter(r=>r.photo||r.sample);
   $('#content').innerHTML='<section class="panel"><h2>사진으로 남긴 추억</h2>'+(memories.length?'<div class="gallery">'+memories.map(r=>'<button class="memory" data-id="'+esc(r.id)+'">'+img(r,'')+'<div class="caption"><strong>'+esc(r.title)+'</strong><br><small>'+dayLabel(r.date)+' · '+esc(r.memo||r.person)+'</small></div></button>').join('')+'</div>':'<p class="empty">사진을 첨부한 기록이 여기에 보여요.</p>')+'</section>';return;
  }
- const filtered=rs.filter(r=>(person==='전체'||r.person===person)&&[r.title,r.account,r.category,r.memo].join(' ').toLowerCase().includes(query.toLowerCase()));
+ const filtered=rs.filter(r=>(person==='전체'||r.person===person)&&[r.title,r.account,categoryFor(r.type,r.category),r.memo].join(' ').toLowerCase().includes(query.toLowerCase()));
  const ledger='<section class="panel"><h2>거래 내역</h2><div class="seg">'+['일일','달력','월별'].map(v=>'<button data-view="'+v+'" class="'+(view===v?'selected':'')+'">'+v+'</button>').join('')+'</div><div class="filters"><input id="search" type="search" aria-label="거래 검색" placeholder="거래·카테고리 검색" value="'+esc(query)+'"><select id="person" aria-label="결제한 사람">'+options(['전체','아내','남편'],person)+'</select></div><div id="results">'+ledgerResults(filtered)+'</div></section>';
  $('#content').innerHTML=summary(rs)+'<div class="layout"><div class="home-side">'+budget(rs,true)+fixedPanel(true)+'</div>'+ledger+'</div><p class="note muted">기록과 사진은 허용된 두 계정에서 볼 수 있어요.</p>';
 }
@@ -150,14 +157,21 @@ function ledgerResults(filtered){
  return list(filtered);
 }
 function options(items,value){return items.map(item=>'<option'+(item===value?' selected':'')+'>'+esc(item)+'</option>').join('');}
+function updateRecordCategory(){
+ const {type,category}=document.querySelector('#form').elements;
+ category.innerHTML=options(categoriesFor(type.value),categoryFor(type.value,category.value));
+ document.querySelector('#repeat-field').hidden=type.value!=='expense';
+}
 function openRecord(r, draft=false){
+ const type=r?.type??'expense';
  const account = r?.account ?? (r ? '' : '카드');
  const accountOptions = paymentMethods.includes(account)
   ? paymentMethods
   : [...paymentMethods, account];
  budgetMode=false;editing=draft?null:r?.id??null;photo=r?.photo??null;
  $('#form-title').textContent=editing?'기록 상세':'새 기록';$('#remove').hidden=!editing;$('#error').textContent='';
- $('#fields').innerHTML='<div class="field-grid"><label>유형<select name="type">'+Object.entries(types).map(([k,v])=>'<option value="'+k+'"'+(k===r?.type?' selected':'')+'>'+v+'</option>').join('')+'</select></label><label>금액<input name="amount" type="number" min="1" max="999999999999" step="1" required value="'+esc(r?.amount)+'"></label><label class="full">거래 이름<input name="title" required maxlength="80" value="'+esc(r?.title)+'"></label><label>날짜<input name="date" type="date" required value="'+esc(r?.date??(key()===iso(anchor).slice(0,7)?today:iso(cursor)))+'"></label><label>항목<select name="category">'+options(categories,r?.category)+'</select></label><label>결제한 사람<select name="person">'+options(['아내','남편'],r?.person)+'</select></label><label>계좌·결제수단<select name="account">'+options(accountOptions,account)+'</select></label><label class="full">메모<textarea name="memo" maxlength="500">'+esc(r?.memo)+'</textarea></label><label class="full">사진 첨부<input name="photo" type="file" accept="image/*"></label><div class="full" id="photo-preview">'+(r?img(r,'preview-photo'):'')+'</div><label class="full"><span><input style="width:auto;min-height:0" name="repeat" type="checkbox" '+(r?.repeat?'checked':'')+'> 매월 반복 표시</span><small>월 고정비 예상에 포함돼요.</small></label></div>'+(r?.source?'<p class="note muted">'+esc(r.source)+'</p>':'');
+ $('#fields').innerHTML='<div class="field-grid"><label>유형<select name="type">'+Object.entries(types).map(([k,v])=>'<option value="'+k+'"'+(k===r?.type?' selected':'')+'>'+v+'</option>').join('')+'</select></label><label>금액<input name="amount" type="number" min="1" max="999999999999" step="1" required value="'+esc(r?.amount)+'"></label><label class="full">거래 이름<input name="title" required maxlength="80" value="'+esc(r?.title)+'"></label><label>날짜<input name="date" type="date" required value="'+esc(r?.date??(key()===iso(anchor).slice(0,7)?today:iso(cursor)))+'"></label><label>항목<select name="category">'+options(categoriesFor(type),categoryFor(type,r?.category))+'</select></label><label>결제한 사람<select name="person">'+options(['아내','남편'],r?.person)+'</select></label><label>계좌·결제수단<select name="account">'+options(accountOptions,account)+'</select></label><label class="full">메모<textarea name="memo" maxlength="500">'+esc(r?.memo)+'</textarea></label><label class="full">사진 첨부<input name="photo" type="file" accept="image/*"></label><div class="full" id="photo-preview">'+(r?img(r,'preview-photo'):'')+'</div><label class="full" id="repeat-field"><span><input style="width:auto;min-height:0" name="repeat" type="checkbox" '+(r?.repeat?'checked':'')+'> 매월 반복 표시</span><small>월 고정비 예상에 포함돼요.</small></label></div>'+(r?.source?'<p class="note muted">'+esc(r.source)+'</p>':'');
+ updateRecordCategory();
  $('#dialog').showModal();
 }
 function openBudget(){
@@ -182,6 +196,9 @@ async function compress(file){
  throw new Error('사진 용량이 너무 커요.');
  }finally{URL.revokeObjectURL(url);}
 }
+$('#form').addEventListener('change',event=>{
+ if(event.target.name==='type')updateRecordCategory();
+});
 $('#form').addEventListener('submit',async e=>{
  e.preventDefault();
  const submit=e.currentTarget.querySelector('[type=submit]'), data=new FormData(e.currentTarget);
@@ -194,6 +211,8 @@ $('#form').addEventListener('submit',async e=>{
    const previous=state.records.find(r=>r.id===editing), file=data.get('photo');
    if(file?.size){try{photo=await compress(file);}catch{throw new Error('이 사진을 읽을 수 없어요. JPG나 PNG 사진으로 다시 시도해 주세요.');}}
    const record={...Object.fromEntries(['type','title','date','category','person','account','memo'].map(k=>[k,String(data.get(k)).trim()])),id:editing??(globalThis.crypto?.randomUUID?.()??String(Date.now())),amount:Number(data.get('amount')),photo,sample:!photo&&!!previous?.sample,source:previous?.source??'',repeat:data.has('repeat'),repeatStopped:!data.has('repeat')&&!!(previous?.repeat||previous?.repeatStopped)};
+   record.category=categoryFor(record.type,record.category);
+   record.repeat=record.type==='expense'&&record.repeat;
    if(!record.title)throw new Error('거래 이름을 입력해 주세요.');
    next.records=next.records.filter(r=>r.id!==record.id).concat(record);
   }
@@ -237,7 +256,7 @@ $('#content').onclick=e=>{
 $('#content').oninput=e=>{
  if(e.target.id!=='search')return;
  query=e.target.value;
- const filtered=rows().filter(r=>(person==='전체'||r.person===person)&&[r.title,r.account,r.category,r.memo].join(' ').toLowerCase().includes(query.toLowerCase()));
+ const filtered=rows().filter(r=>(person==='전체'||r.person===person)&&[r.title,r.account,categoryFor(r.type,r.category),r.memo].join(' ').toLowerCase().includes(query.toLowerCase()));
  $('#results').innerHTML=ledgerResults(filtered);
 };
 $('#content').onchange=e=>{if(e.target.id==='person'){person=e.target.value;render();}};
