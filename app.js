@@ -17,6 +17,21 @@ const categoryFor = (type, category) => {
 const defaultBudget = categories.map(() => 0);
 const esc = v => String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const won = v => v.toLocaleString('ko-KR')+'원';
+const formatAmount = digits => digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+function formatAmountInput(input){
+ const value=input.value;
+ if(!/^[\d,\s]*$/.test(value))return;
+ const beforeCaret=value.slice(0,input.selectionStart??value.length).replace(/\D/g,'').length;
+ const formatted=formatAmount(value.replace(/\D/g,''));
+ if(value===formatted)return;
+ input.value=formatted;
+ let index=0, digits=0;
+ while(digits<beforeCaret&&index<formatted.length){
+  if(formatted[index]!==',')digits++;
+  index++;
+ }
+ input.setSelectionRange(index,index);
+}
 const dates = (date=new Date())=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(date);
 const makeDate = (y,m,d)=>new Date(Date.UTC(y,m,d));
 const iso = d=>d.toISOString().slice(0,10);
@@ -170,7 +185,7 @@ function openRecord(r, draft=false){
   : [...paymentMethods, account];
  budgetMode=false;editing=draft?null:r?.id??null;photo=r?.photo??null;
  $('#form-title').textContent=editing?'기록 상세':'새 기록';$('#remove').hidden=!editing;$('#error').textContent='';
- $('#fields').innerHTML='<div class="field-grid"><label>유형<select name="type">'+Object.entries(types).map(([k,v])=>'<option value="'+k+'"'+(k===r?.type?' selected':'')+'>'+v+'</option>').join('')+'</select></label><label>금액<input name="amount" type="number" min="1" max="999999999999" step="1" required value="'+esc(r?.amount)+'"></label><label class="full">거래 이름<input name="title" required maxlength="80" value="'+esc(r?.title)+'"></label><label>날짜<input name="date" type="date" required value="'+esc(r?.date??(key()===iso(anchor).slice(0,7)?today:iso(cursor)))+'"></label><label>항목<select name="category">'+options(categoriesFor(type),categoryFor(type,r?.category))+'</select></label><label>결제한 사람<select name="person">'+options(['아내','남편'],r?.person)+'</select></label><label>계좌·결제수단<select name="account">'+options(accountOptions,account)+'</select></label><label class="full">메모<textarea name="memo" maxlength="500">'+esc(r?.memo)+'</textarea></label><label class="full">사진 첨부<input name="photo" type="file" accept="image/*"></label><div class="full" id="photo-preview">'+(r?img(r,'preview-photo'):'')+'</div><label class="full" id="repeat-field"><span><input style="width:auto;min-height:0" name="repeat" type="checkbox" '+(r?.repeat?'checked':'')+'> 매월 반복 표시</span><small>월 고정비 예상에 포함돼요.</small></label></div>'+(r?.source?'<p class="note muted">'+esc(r.source)+'</p>':'');
+ $('#fields').innerHTML='<div class="field-grid"><label>유형<select name="type">'+Object.entries(types).map(([k,v])=>'<option value="'+k+'"'+(k===r?.type?' selected':'')+'>'+v+'</option>').join('')+'</select></label><label>금액<input name="amount" type="text" inputmode="numeric" required value="'+formatAmount(String(r?.amount??''))+'"></label><label class="full">거래 이름<input name="title" required maxlength="80" value="'+esc(r?.title)+'"></label><label>날짜<input name="date" type="date" required value="'+esc(r?.date??(key()===iso(anchor).slice(0,7)?today:iso(cursor)))+'"></label><label>항목<select name="category">'+options(categoriesFor(type),categoryFor(type,r?.category))+'</select></label><label>결제한 사람<select name="person">'+options(['아내','남편'],r?.person)+'</select></label><label>계좌·결제수단<select name="account">'+options(accountOptions,account)+'</select></label><label class="full">메모<textarea name="memo" maxlength="500">'+esc(r?.memo)+'</textarea></label><label class="full">사진 첨부<input name="photo" type="file" accept="image/*"></label><div class="full" id="photo-preview">'+(r?img(r,'preview-photo'):'')+'</div><label class="full" id="repeat-field"><span><input style="width:auto;min-height:0" name="repeat" type="checkbox" '+(r?.repeat?'checked':'')+'> 매월 반복 표시</span><small>월 고정비 예상에 포함돼요.</small></label></div>'+(r?.source?'<p class="note muted">'+esc(r.source)+'</p>':'');
  updateRecordCategory();
  $('#dialog').showModal();
 }
@@ -199,6 +214,12 @@ async function compress(file){
 $('#form').addEventListener('change',event=>{
  if(event.target.name==='type')updateRecordCategory();
 });
+$('#form').addEventListener('input',event=>{
+ if(event.target.name==='amount'&&!event.isComposing)formatAmountInput(event.target);
+});
+$('#form').addEventListener('compositionend',event=>{
+ if(event.target.name==='amount')formatAmountInput(event.target);
+});
 $('#form').addEventListener('submit',async e=>{
  e.preventDefault();
  const submit=e.currentTarget.querySelector('[type=submit]'), data=new FormData(e.currentTarget);
@@ -208,9 +229,14 @@ $('#form').addEventListener('submit',async e=>{
   const next=structuredClone(baseline);
   if(budgetMode)next.budgets[key()]=categories.map((_,i)=>Number(data.get('budget'+i)));
   else{
+   const rawAmount=String(data.get('amount')).replace(/[ ,\s]/g,'');
+   const amount=Number(rawAmount);
+   if(!/^\d+$/.test(rawAmount)||!Number.isSafeInteger(amount)||amount<1||amount>999999999999){
+    throw new Error('금액을 1원 이상 999,999,999,999원 이하의 정수로 입력해 주세요.');
+   }
    const previous=state.records.find(r=>r.id===editing), file=data.get('photo');
    if(file?.size){try{photo=await compress(file);}catch{throw new Error('이 사진을 읽을 수 없어요. JPG나 PNG 사진으로 다시 시도해 주세요.');}}
-   const record={...Object.fromEntries(['type','title','date','category','person','account','memo'].map(k=>[k,String(data.get(k)).trim()])),id:editing??(globalThis.crypto?.randomUUID?.()??String(Date.now())),amount:Number(data.get('amount')),photo,sample:!photo&&!!previous?.sample,source:previous?.source??'',repeat:data.has('repeat'),repeatStopped:!data.has('repeat')&&!!(previous?.repeat||previous?.repeatStopped)};
+   const record={...Object.fromEntries(['type','title','date','category','person','account','memo'].map(k=>[k,String(data.get(k)).trim()])),id:editing??(globalThis.crypto?.randomUUID?.()??String(Date.now())),amount,photo,sample:!photo&&!!previous?.sample,source:previous?.source??'',repeat:data.has('repeat'),repeatStopped:!data.has('repeat')&&!!(previous?.repeat||previous?.repeatStopped)};
    record.category=categoryFor(record.type,record.category);
    record.repeat=record.type==='expense'&&record.repeat;
    if(!record.title)throw new Error('거래 이름을 입력해 주세요.');
