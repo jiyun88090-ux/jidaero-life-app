@@ -37,5 +37,10 @@
 @media(max-width:460px) {.login-panel {margin-inline:12px}}
 #install-help ul {padding-inline-start:1.25rem;margin-bottom:0}
 #install-help li+li {margin-top:10px}
-@media(max-width:460px) {.header-actions {flex-wrap:wrap;justify-content:flex-end} .header-actions button {font-size:.86rem}}
+@media(max-width:460px) {
+ #ledger-app > header {flex-direction:column;align-items:stretch;gap:8px}
+ #ledger-app .brand h1 {white-space:nowrap}
+ .header-actions {flex-wrap:wrap;justify-content:flex-end}
+ .header-actions button {font-size:.86rem}
+}
 #repeat-field[hidden] {display:none}
