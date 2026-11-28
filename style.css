@@ -44,3 +44,6 @@
  .header-actions button {font-size:.86rem}
 }
 #repeat-field[hidden] {display:none}
+@media(min-width:701px) {
+ .gallery {grid-template-columns:repeat(auto-fill,minmax(185px,240px))}
+}
