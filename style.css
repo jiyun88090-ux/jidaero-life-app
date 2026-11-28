@@ -61,3 +61,5 @@
 .fixed-person h4 {margin:0;font-size:.95rem}
 .fixed-person-section + .fixed-person-section {margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
 @media(max-width:700px) {.fixed-people {grid-template-columns:1fr}}
+@font-face {font-family:Gaegu;src:url("./Gaegu-Bold.ttf") format("truetype");font-style:normal;font-weight:700;font-display:swap}
+.brand h1,.login-panel h1 {font-family:Gaegu,"Malgun Gothic",system-ui,sans-serif;font-weight:700;font-size:clamp(1.65rem,4.6vw,2.45rem);line-height:1;letter-spacing:-.04em}

@@ -7,6 +7,10 @@ const categories = [
 ];
 const paymentMethods = ['카드','현금'];
 const types = {expense:'지출',income:'수입',transfer:'이체'};
+const personLabel = person => state?.names?.[person] || person;
+const personOptions = (people, selected) => people.map(person =>
+ '<option value="'+esc(person)+'"'+(person===selected?' selected':'')+'>'+esc(personLabel(person))+'</option>'
+).join('');
 const incomeCategories = ['수입','급여','부수입','이자·배당','기타 수입'];
 const transferCategories = ['이체'];
 const supportsRepeat = type => type==='expense'||type==='income';
@@ -62,7 +66,7 @@ function list(rs){
  return rs.map(r=>{
   const heading=last===r.date?'':'<div class="day">'+dayLabel(r.date)+'</div>';
   last=r.date;
-  return heading+'<button class="row" data-id="'+esc(r.id)+'">'+img(r,'thumb')+'<span class="tx"><strong>'+esc(r.title)+'</strong><small>'+[r.person,categoryFor(r.type,r.category),r.account,r.source,r.repeat?'매월 반복':''].filter(Boolean).map(esc).join(' · ')+'</small></span><strong class="amount '+r.type+'">'+({expense:'−',income:'+',transfer:''}[r.type])+won(r.amount)+'</strong></button>';
+  return heading+'<button class="row" data-id="'+esc(r.id)+'">'+img(r,'thumb')+'<span class="tx"><strong>'+esc(r.title)+'</strong><small>'+[personLabel(r.person),categoryFor(r.type,r.category),r.account,r.source,r.repeat?'매월 반복':''].filter(Boolean).map(esc).join(' · ')+'</small></span><strong class="amount '+r.type+'">'+({expense:'−',income:'+',transfer:''}[r.type])+won(r.amount)+'</strong></button>';
  }).join('')||'<p class="empty">이 기간에 해당하는 기록이 없어요.</p>';
 }
 function summary(rs){
@@ -143,7 +147,7 @@ function fixedPanel(compact=false){
  const people=['아내','남편'].map(person=>{
   const sections=kinds.map(([type,label])=>{
    const matching=items.filter(item=>item.record.person===person&&item.record.type===type);
-   const title=person+' '+label;
+   const title=esc(personLabel(person))+' '+label;
    const header='<div class="section-head"><h4>'+label+'</h4><button type="button" class="subtle" data-repeat-person="'+person+'" data-repeat-type="'+type+'" aria-label="'+title+' 추가">＋ 추가</button></div>';
    const rows=matching.map(({record,paid,date,amount})=>{
     const action=paid?'data-id="'+esc(paid.last.id)+'"':'data-fixed="'+esc(record.id)+'"';
@@ -151,7 +155,7 @@ function fixedPanel(compact=false){
    }).join('');
    return '<section class="fixed-person-section">'+header+(matching.length?fixedOverview(matching,type,'이번 기간 예상')+rows:'<p class="fixed-note muted">등록된 '+label+'이 없어요.</p>')+'</section>';
   }).join('');
-  return '<section class="fixed-person"><h3>'+person+'</h3>'+sections+'</section>';
+  return '<section class="fixed-person"><h3>'+esc(personLabel(person))+'</h3>'+sections+'</section>';
  }).join('');
  return '<section class="panel fixed-panel fixed-list">'+heading+'<div class="fixed-people">'+people+'</div><p class="fixed-note muted">최근 반복 기록을 기준으로 계산해요. 거래를 저장하면 실제 수입·지출에 반영돼요.</p></section>';
 }
@@ -188,7 +192,7 @@ function assetsPanel(){
  const summary='<div class="summary">'+totals.map(([title,value])=>'<div class="metric"><span>'+title+'</span><strong>'+won(value)+'</strong></div>').join('')+'</div>';
  const groups=[[false,'보유 자산'],[true,'갚을 금액']].map(([debt,title])=>{
   const list=items.filter(item=>isDebt(item.kind)===debt).sort((a,b)=>a.name.localeCompare(b.name,'ko'));
-  return '<div class="asset-group"><h3>'+title+'</h3>'+(list.map(item=>'<button class="row" data-asset="'+esc(item.id)+'"><span class="tx"><strong>'+esc(item.name)+'</strong><small>'+esc(assetKinds[item.kind])+' · '+esc(item.person)+' · '+esc(item.date)+' 기준</small></span><strong class="amount '+(debt?'expense':'income')+'">'+won(item.amount)+'</strong></button>').join('')||'<p class="muted asset-empty">등록한 항목이 없어요.</p>')+'</div>';
+  return '<div class="asset-group"><h3>'+title+'</h3>'+(list.map(item=>'<button class="row" data-asset="'+esc(item.id)+'"><span class="tx"><strong>'+esc(item.name)+'</strong><small>'+esc(assetKinds[item.kind])+' · '+esc(personLabel(item.person))+' · '+esc(item.date)+' 기준</small></span><strong class="amount '+(debt?'expense':'income')+'">'+won(item.amount)+'</strong></button>').join('')||'<p class="muted asset-empty">등록한 항목이 없어요.</p>')+'</div>';
  }).join('');
  return summary+'<section class="panel"><div class="section-head"><h2>자산과 부채</h2><button class="primary" data-asset-add>＋ 추가</button></div><p class="note muted">현재 잔액이나 미결제액을 직접 입력해 관리해요.</p>'+groups+'</section>';
 }
@@ -201,7 +205,7 @@ function openAsset(item){
  form.elements.kind.value=item?.kind??'bank';
  form.elements.name.value=item?.name??'';
  form.elements.amount.value=formatAmount(String(item?.amount??''));
- form.elements.person.value=item?.person??'공동';
+ form.elements.person.innerHTML=personOptions(['공동','아내','남편'],item?.person??'공동');
  form.elements.date.value=item?.date??today;
  form.elements.memo.value=item?.memo??'';
  updateAssetAmountLabel();
@@ -267,10 +271,10 @@ function render(){
  if(tab==='stats'){$('#content').innerHTML=summary(rs)+stats(rs);return;}
  if(tab==='memories'){
   const memories=rs.filter(r=>r.photo||r.sample);
-  $('#content').innerHTML='<section class="panel"><h2>사진으로 남긴 추억</h2>'+(memories.length?'<div class="gallery">'+memories.map(r=>'<button class="memory" data-id="'+esc(r.id)+'">'+img(r,'')+'<div class="caption"><strong>'+esc(r.title)+'</strong><br><small>'+dayLabel(r.date)+' · '+esc(r.memo||r.person)+'</small></div></button>').join('')+'</div>':'<p class="empty">사진을 첨부한 기록이 여기에 보여요.</p>')+'</section>';return;
+  $('#content').innerHTML='<section class="panel"><h2>사진으로 남긴 추억</h2>'+(memories.length?'<div class="gallery">'+memories.map(r=>'<button class="memory" data-id="'+esc(r.id)+'">'+img(r,'')+'<div class="caption"><strong>'+esc(r.title)+'</strong><br><small>'+dayLabel(r.date)+' · '+esc(r.memo||personLabel(r.person))+'</small></div></button>').join('')+'</div>':'<p class="empty">사진을 첨부한 기록이 여기에 보여요.</p>')+'</section>';return;
  }
- const filtered=rs.filter(r=>(person==='전체'||r.person===person)&&[r.title,r.account,categoryFor(r.type,r.category),r.memo].join(' ').toLowerCase().includes(query.toLowerCase()));
- const ledger='<section class="panel"><h2>거래 내역</h2><div class="seg">'+['일일','달력','월별'].map(v=>'<button data-view="'+v+'" class="'+(view===v?'selected':'')+'">'+v+'</button>').join('')+'</div><div class="filters"><input id="search" type="search" aria-label="거래 검색" placeholder="거래·카테고리 검색" value="'+esc(query)+'"><select id="person" aria-label="결제한 사람">'+options(['전체','아내','남편'],person)+'</select></div><div id="results">'+ledgerResults(filtered)+'</div></section>';
+ const filtered=rs.filter(r=>(person==='전체'||r.person===person)&&[r.title,r.account,personLabel(r.person),categoryFor(r.type,r.category),r.memo].join(' ').toLowerCase().includes(query.toLowerCase()));
+ const ledger='<section class="panel"><h2>거래 내역</h2><div class="seg">'+['일일','달력','월별'].map(v=>'<button data-view="'+v+'" class="'+(view===v?'selected':'')+'">'+v+'</button>').join('')+'</div><div class="filters"><input id="search" type="search" aria-label="거래 검색" placeholder="거래·카테고리 검색" value="'+esc(query)+'"><select id="person" aria-label="결제한 사람">'+personOptions(['전체','아내','남편'],person)+'</select></div><div id="results">'+ledgerResults(filtered)+'</div></section>';
  $('#content').innerHTML=summary(rs)+'<div class="layout"><div class="home-side">'+budget(rs,true)+fixedPanel(true)+'</div>'+ledger+'</div><p class="note muted">기록과 사진은 허용된 두 계정에서 볼 수 있어요.</p>';
 }
 function ledgerResults(filtered){
@@ -292,7 +296,7 @@ function openRecord(r, draft=false){
   : [...paymentMethods, account];
  budgetMode=false;editing=draft?null:r?.id??null;photo=r?.photo??null;
  $('#form-title').textContent=editing?'기록 상세':'새 기록';$('#remove').hidden=!editing;$('#error').textContent='';
- $('#fields').innerHTML='<div class="field-grid"><label>유형<select name="type">'+Object.entries(types).map(([k,v])=>'<option value="'+k+'"'+(k===r?.type?' selected':'')+'>'+v+'</option>').join('')+'</select></label><label>금액<input name="amount" type="text" inputmode="numeric" required value="'+formatAmount(String(r?.amount??''))+'"></label><label class="full">거래 이름<input name="title" required maxlength="80" value="'+esc(r?.title)+'"></label><label>날짜<input name="date" type="date" required value="'+esc(r?.date??(key()===iso(anchor).slice(0,7)?today:iso(cursor)))+'"></label><label>항목<select name="category">'+options(categoriesFor(type),categoryFor(type,r?.category))+'</select></label><label>결제한 사람<select name="person">'+options(['아내','남편'],r?.person)+'</select></label><label>계좌·결제수단<select name="account">'+options(accountOptions,account)+'</select></label><label class="full">메모<textarea name="memo" maxlength="500">'+esc(r?.memo)+'</textarea></label><label class="full">사진 첨부<input name="photo" type="file" accept="image/*"></label><div class="full" id="photo-preview">'+(r?img(r,'preview-photo'):'')+'</div><label class="full" id="repeat-field"><span><input style="width:auto;min-height:0" name="repeat" type="checkbox" '+(r?.repeat?'checked':'')+'> 매월 반복 표시</span><small>다음 기간의 고정 수입·지출 예상에 포함돼요.</small></label></div>'+(r?.source?'<p class="note muted">'+esc(r.source)+'</p>':'');
+ $('#fields').innerHTML='<div class="field-grid"><label>유형<select name="type">'+Object.entries(types).map(([k,v])=>'<option value="'+k+'"'+(k===r?.type?' selected':'')+'>'+v+'</option>').join('')+'</select></label><label>금액<input name="amount" type="text" inputmode="numeric" required value="'+formatAmount(String(r?.amount??''))+'"></label><label class="full">거래 이름<input name="title" required maxlength="80" value="'+esc(r?.title)+'"></label><label>날짜<input name="date" type="date" required value="'+esc(r?.date??(key()===iso(anchor).slice(0,7)?today:iso(cursor)))+'"></label><label>항목<select name="category">'+options(categoriesFor(type),categoryFor(type,r?.category))+'</select></label><label>결제한 사람<select name="person">'+personOptions(['아내','남편'],r?.person)+'</select></label><label>계좌·결제수단<select name="account">'+options(accountOptions,account)+'</select></label><label class="full">메모<textarea name="memo" maxlength="500">'+esc(r?.memo)+'</textarea></label><label class="full">사진 첨부<input name="photo" type="file" accept="image/*"></label><div class="full" id="photo-preview">'+(r?img(r,'preview-photo'):'')+'</div><label class="full" id="repeat-field"><span><input style="width:auto;min-height:0" name="repeat" type="checkbox" '+(r?.repeat?'checked':'')+'> 매월 반복 표시</span><small>다음 기간의 고정 수입·지출 예상에 포함돼요.</small></label></div>'+(r?.source?'<p class="note muted">'+esc(r.source)+'</p>':'');
  updateRecordCategory();
  $('#dialog').showModal();
 }
@@ -395,12 +399,12 @@ $('#content').onclick=e=>{
 $('#content').oninput=e=>{
  if(e.target.id!=='search')return;
  query=e.target.value;
- const filtered=rows().filter(r=>(person==='전체'||r.person===person)&&[r.title,r.account,categoryFor(r.type,r.category),r.memo].join(' ').toLowerCase().includes(query.toLowerCase()));
+ const filtered=rows().filter(r=>(person==='전체'||r.person===person)&&[r.title,r.account,personLabel(r.person),categoryFor(r.type,r.category),r.memo].join(' ').toLowerCase().includes(query.toLowerCase()));
  $('#results').innerHTML=ledgerResults(filtered);
 };
 $('#content').onchange=e=>{if(e.target.id==='person'){person=e.target.value;render();}};
 async function startSharedLedger(){
- const {connectLedger}=await import('./shared-ledger.js?v=assets');
+ const {connectLedger}=await import('./shared-ledger.js?v=display-names');
  sharedLedger=await connectLedger({
   showLedger(data){
    state=data;
