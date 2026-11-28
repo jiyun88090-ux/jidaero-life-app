@@ -55,3 +55,9 @@
 .asset-empty {padding:8px 0}
 #asset-error {color:#a92f4d;margin-top:8px}
 @media(max-width:480px) {#nav button {flex-direction:column;gap:0;font-size:.875rem}}
+.fixed-people {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
+.fixed-person {border:1px solid var(--line);border-radius:14px;padding:12px;min-width:0}
+.fixed-person h3 {margin:0 0 8px;font-size:1.05rem}
+.fixed-person h4 {margin:0;font-size:.95rem}
+.fixed-person-section + .fixed-person-section {margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+@media(max-width:700px) {.fixed-people {grid-template-columns:1fr}}

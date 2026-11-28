@@ -124,26 +124,38 @@ function fixedForecast(){
   return {record,paid,date,amount:paid?.amount??record.amount};
  }).sort((a,b)=>a.date.localeCompare(b.date));
 }
+function fixedOverview(items,type,label){
+ const recorded=items.reduce((total,item)=>total+(item.paid?.amount??0),0);
+ const outstanding=items.reduce((total,item)=>total+(item.paid?0:item.amount),0);
+ return '<div class="fixed-overview"><small>'+label+'</small><strong class="'+type+'">'+won(recorded+outstanding)+'</strong><small>기록 완료 '+won(recorded)+' · 남은 예상 '+won(outstanding)+'</small></div>';
+}
 function fixedPanel(compact=false){
  const items=fixedForecast();
+ const kinds=[['income','고정수입'],['expense','고정지출']];
  const heading='<div class="section-head"><h2 id="'+(compact?'fixed-home':'fixed-detail')+'">월 반복 수입·지출</h2>'+(compact?'<button class="subtle" data-action="fixed-details">자세히</button>':'')+'</div>';
- if(!items.length)return '<section class="panel fixed-panel">'+heading+'<p class="fixed-note muted">수입이나 지출에서 매월 반복 표시를 체크하면 여기에 모여요.</p></section>';
- const groups=[['income','고정 수입 예상'],['expense','고정 지출 예상']].map(([type,label])=>{
-  const matching=items.filter(item=>item.record.type===type);
-  if(!matching.length)return '';
-  const recorded=matching.reduce((total,item)=>total+(item.paid?.amount??0),0);
-  const outstanding=matching.reduce((total,item)=>total+(item.paid?0:item.amount),0);
-  const overview='<div class="fixed-overview"><small>'+label+'</small><strong class="'+type+'">'+won(recorded+outstanding)+'</strong><small>기록 완료 '+won(recorded)+' · 남은 예상 '+won(outstanding)+'</small></div>';
-  if(compact)return overview;
-  const list=matching.map(({record,paid,date,amount})=>{
-   const action=paid?'data-id="'+esc(paid.last.id)+'"':'data-fixed="'+esc(record.id)+'"';
-   return '<div class="fixed-row"><div><strong>'+esc(record.title)+'</strong><small>'+esc(categoryFor(type,record.category))+' · '+esc(record.person)+' · '+(paid?'기록 완료':dayLabel(date)+' 예상')+'</small></div><div><strong>'+won(amount)+'</strong><button class="subtle" '+action+'>'+(paid?'기록 보기':'기록하기')+'</button></div></div>';
+ if(compact){
+  const summary=kinds.map(([type,label])=>{
+   const matching=items.filter(item=>item.record.type===type);
+   return matching.length?fixedOverview(matching,type,label+' 예상'):'';
   }).join('');
-  return overview+list;
+  return '<section class="panel fixed-panel">'+heading+(summary||'<p class="fixed-note muted">수입이나 지출에서 매월 반복 표시를 체크하면 여기에 모여요.</p>')+'</section>';
+ }
+ const people=['아내','남편'].map(person=>{
+  const sections=kinds.map(([type,label])=>{
+   const matching=items.filter(item=>item.record.person===person&&item.record.type===type);
+   const title=person+' '+label;
+   const header='<div class="section-head"><h4>'+label+'</h4><button type="button" class="subtle" data-repeat-person="'+person+'" data-repeat-type="'+type+'" aria-label="'+title+' 추가">＋ 추가</button></div>';
+   const rows=matching.map(({record,paid,date,amount})=>{
+    const action=paid?'data-id="'+esc(paid.last.id)+'"':'data-fixed="'+esc(record.id)+'"';
+    return '<div class="fixed-row"><div><strong>'+esc(record.title)+'</strong><small>'+esc(categoryFor(type,record.category))+' · '+(paid?'기록 완료':dayLabel(date)+' 예상')+'</small></div><div><strong>'+won(amount)+'</strong><button class="subtle" '+action+'>'+(paid?'기록 보기':'기록하기')+'</button></div></div>';
+   }).join('');
+   return '<section class="fixed-person-section">'+header+(matching.length?fixedOverview(matching,type,'이번 기간 예상')+rows:'<p class="fixed-note muted">등록된 '+label+'이 없어요.</p>')+'</section>';
+  }).join('');
+  return '<section class="fixed-person"><h3>'+person+'</h3>'+sections+'</section>';
  }).join('');
- const note=compact?'':'<p class="fixed-note muted">최근 반복 기록을 기준으로 계산해요. 거래를 저장하면 실제 수입·지출에 반영돼요.</p>';
- return '<section class="panel fixed-panel'+(compact?'':' fixed-list')+'">'+heading+groups+note+'</section>';
+ return '<section class="panel fixed-panel fixed-list">'+heading+'<div class="fixed-people">'+people+'</div><p class="fixed-note muted">최근 반복 기록을 기준으로 계산해요. 거래를 저장하면 실제 수입·지출에 반영돼요.</p></section>';
 }
+
 function calendar(rs){
  const active=new Set(rs.map(r=>r.date)), days=[];
  for(let d=new Date(cursor);d<=end();d.setUTCDate(d.getUTCDate()+1)){
@@ -361,6 +373,10 @@ $('#content').onclick=e=>{
   const heading=$('#fixed-detail');
   heading.tabIndex=-1;heading.focus();
   heading.scrollIntoView({block:'nearest'});
+ }
+ if(b.dataset.repeatPerson){
+  openRecord({type:b.dataset.repeatType,person:b.dataset.repeatPerson,repeat:true},true);
+  return;
  }
  if(b.dataset.fixed){
   const item=fixedForecast().find(({record})=>record.id===b.dataset.fixed);
