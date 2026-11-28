@@ -30,7 +30,7 @@
 [data-tab="stats"] .tab-character {background-position:-138px -119px}
 @media(max-width:380px) {#nav button {flex-direction:column;gap:0;font-size:.875rem}}
 .login-panel {max-width:420px;margin:12vh auto 24px;text-align:center;padding:24px}
-.login-panel .sticker {display:block;margin:0 auto 10px}
+
 .login-panel p {margin:14px 0}
 .header-actions {display:flex;gap:6px}
 .header-actions button {padding-inline:.55rem}
@@ -61,5 +61,29 @@
 .fixed-person h4 {margin:0;font-size:.95rem}
 .fixed-person-section + .fixed-person-section {margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
 @media(max-width:700px) {.fixed-people {grid-template-columns:1fr}}
-@font-face {font-family:Gaegu;src:url("./Gaegu-Bold.ttf") format("truetype");font-style:normal;font-weight:700;font-display:swap}
-.brand h1,.login-panel h1 {font-family:Gaegu,"Malgun Gothic",system-ui,sans-serif;font-weight:700;font-size:clamp(1.65rem,4.6vw,2.45rem);line-height:1;letter-spacing:-.04em}
+.brand {width:min(100%,clamp(230px,53vw,400px));min-width:0}
+.brand .brand-title {width:100%}
+.brand-title {
+ position:relative;
+ width:min(100%,clamp(230px,53vw,400px));
+ aspect-ratio:443/84;
+ background:url("./brand-reference-b.png") 21.153846% 61.538462%/123.476298% 130.952381% no-repeat;
+ mix-blend-mode:multiply;
+}
+.brand-title > span {
+ position:absolute;
+ width:1px;
+ height:1px;
+ clip-path:inset(50%);
+ overflow:hidden;
+ white-space:nowrap;
+}
+.login-panel .brand-title {margin-inline:auto}
+@media(max-width:600px) {
+ #ledger-app > header {flex-direction:column;align-items:stretch;gap:8px}
+ .header-actions {justify-content:flex-end}
+}
+@media(forced-colors:active),print {
+ .brand-title {background:none;aspect-ratio:auto;width:auto}
+ .brand-title > span {position:static;width:auto;height:auto;clip-path:none}
+}
