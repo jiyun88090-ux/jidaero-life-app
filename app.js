@@ -66,7 +66,8 @@ function list(rs){
  return rs.map(r=>{
   const heading=last===r.date?'':'<button type="button" class="day day-add" data-record-date="'+esc(r.date)+'" aria-label="'+esc(r.date+' 기록 추가')+'">'+esc(dayLabel(r.date))+' <span aria-hidden="true">＋</span></button>';
   last=r.date;
-  return heading+'<button class="row" data-id="'+esc(r.id)+'">'+img(r,'thumb')+'<span class="tx"><strong>'+esc(r.title)+'</strong><small>'+[personLabel(r.person),categoryFor(r.type,r.category),r.account,r.source,r.repeat?'매월 반복':''].filter(Boolean).map(esc).join(' · ')+'</small></span><strong class="amount '+r.type+'">'+({expense:'−',income:'+',transfer:''}[r.type])+won(r.amount)+'</strong></button>';
+  const payerClass=r.person==='아내'?' person-first':r.person==='남편'?' person-second':'';
+  return heading+'<button class="row transaction-row'+payerClass+'" data-id="'+esc(r.id)+'">'+img(r,'thumb')+'<span class="tx"><strong>'+esc(r.title)+'</strong><small>'+[personLabel(r.person),categoryFor(r.type,r.category),r.account,r.source,r.repeat?'매월 반복':''].filter(Boolean).map(esc).join(' · ')+'</small></span><strong class="amount '+r.type+'">'+({expense:'−',income:'+',transfer:''}[r.type])+won(r.amount)+'</strong></button>';
  }).join('')||'<p class="empty">이 기간에 해당하는 기록이 없어요.</p>';
 }
 function summary(rs){
@@ -154,6 +155,24 @@ function calendar(rs){
  }
  return '<div class="calendar">'+['일','월','화','수','목','금','토'].map(d=>'<small>'+d+'</small>').join('')+'<span></span>'.repeat(cursor.getUTCDay())+days.join('')+'</div>';
 }
+const spendingPeople = [['아내','first'],['남편','second']];
+function personalStats(rs){
+ const limits=state.personalBudgets?.[key()]??{};
+ const cards=spendingPeople.map(([person,field])=>{
+  const limit=limits[field], spent=sum(rs.filter(r=>r.person===person),'expense');
+  const hasLimit=Number.isSafeInteger(limit);
+  const balance=hasLimit?remaining(spent,limit):'예산 미설정';
+  return '<section class="person-card person-'+field+'"><h3>'+esc(personLabel(person))+'</h3><div class="person-totals"><div><small>쓴 금액</small><strong>'+won(spent)+'</strong></div><div><small>남은 예산</small><strong class="'+(hasLimit&&spent>limit?'over':'')+'">'+balance+'</strong></div></div>'+(hasLimit?'<small>개인 예산 '+won(limit)+'</small>'+bar(spent,limit):'')+'</section>';
+ }).join('');
+ return '<section class="panel personal-stats"><div class="section-head"><h2>개인별 지출</h2><button type="button" class="subtle" data-action="personal-budget">개인 예산 설정</button></div><p class="note muted">선택한 기간에 기록한 지출을 결제자별로 집계해요.</p><div class="personal-cards">'+cards+'</div></section>';
+}
+function openPersonalBudget(){
+ editing=null;budgetMode='personal';$('#form-title').textContent='개인 예산 설정';$('#remove').hidden=true;$('#error').textContent='';
+ const limits=state.personalBudgets?.[key()]??{};
+ $('#fields').innerHTML='<p class="note muted">선택한 기간에 각자 쓸 금액을 입력하세요. 비워두면 예산 미설정으로 보여요.</p><div class="budget-fields">'+spendingPeople.map(([person,field])=>'<label>'+esc(personLabel(person))+' <span>(원)</span><input name="'+field+'" type="number" min="0" max="999999999999" step="1" value="'+esc(limits[field])+'"></label>').join('')+'</div>';
+ $('#dialog').showModal();
+}
+
 function stats(rs){
  const total=sum(rs,'expense');
  return '<section class="panel"><h2>카테고리별 지출</h2>'+categories.map(c=>{
@@ -254,7 +273,7 @@ function render(){
  $('#period-bar').hidden=tab==='assets';
  if(tab==='assets'){$('#content').innerHTML=assetsPanel();return;}
  if(tab==='budget'){$('#content').innerHTML=budget(rs)+fixedPanel();return;}
- if(tab==='stats'){$('#content').innerHTML=summary(rs)+stats(rs);return;}
+ if(tab==='stats'){$('#content').innerHTML=personalStats(rs)+summary(rs)+stats(rs);return;}
  if(tab==='memories'){
   const memories=rs.filter(r=>r.photo||r.sample);
   $('#content').innerHTML='<section class="panel"><h2>사진으로 남긴 추억</h2>'+(memories.length?'<div class="gallery">'+memories.map(r=>'<button class="memory" data-id="'+esc(r.id)+'">'+img(r,'')+'<div class="caption"><strong>'+esc(r.title)+'</strong><br><small>'+dayLabel(r.date)+' · '+esc(r.memo||personLabel(r.person))+'</small></div></button>').join('')+'</div>':'<p class="empty">사진을 첨부한 기록이 여기에 보여요.</p>')+'</section>';return;
@@ -322,6 +341,20 @@ $('#form').addEventListener('submit',async e=>{
  const submit=e.currentTarget.querySelector('[type=submit]'), data=new FormData(e.currentTarget);
  submit.disabled=true;$('#error').textContent='';
  try{
+  if(budgetMode==='personal'){
+   const edits=spendingPeople.flatMap(([,field])=>{
+    const raw=String(data.get(field)).trim();
+    const amount=raw===''?null:Number(raw);
+    if(amount!==null&&(!Number.isSafeInteger(amount)||amount<0||amount>999999999999)){
+     throw new Error('개인 예산은 0원 이상 정수로 입력해 주세요.');
+    }
+    const original=e.currentTarget.elements[field].defaultValue;
+    return raw===original?[]:[[field,amount]];
+   });
+   if(edits.length)await sharedLedger.savePersonalBudget(key(),Object.fromEntries(edits));
+   $('#dialog').close();render();notify('저장했어요.');
+   return;
+  }
   const baseline=state;
   const next=structuredClone(baseline);
   if(budgetMode)next.budgets[key()]=categories.map((_,i)=>Number(data.get('budget'+i)));
@@ -359,6 +392,7 @@ $('#content').onclick=e=>{
  if(b.dataset.recordDate){openRecord({date:b.dataset.recordDate},true);return;}
  if(b.dataset.id)openRecord(state.records.find(r=>r.id===b.dataset.id));
  if(b.dataset.action==='budget')openBudget();
+ if(b.dataset.action==='personal-budget')openPersonalBudget();
  if(b.dataset.repeatPerson){
   openRecord({type:b.dataset.repeatType,person:b.dataset.repeatPerson,repeat:true},true);
   return;
@@ -381,7 +415,7 @@ $('#content').oninput=e=>{
 };
 $('#content').onchange=e=>{if(e.target.id==='person'){person=e.target.value;render();}};
 async function startSharedLedger(){
- const {connectLedger}=await import('./shared-ledger.js?v=account-default');
+ const {connectLedger}=await import('./shared-ledger.js?v=personal-stats');
  sharedLedger=await connectLedger({
   showLedger(data){
    state=data;

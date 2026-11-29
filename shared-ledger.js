@@ -24,6 +24,7 @@ export async function connectLedger({showLedger, hideLedger}) {
   const records = store.collection(db, 'ledgerRecords');
   const budgets = store.collection(db, 'ledgerBudgets');
   const assets = store.collection(db, 'ledgerAssets');
+  const personalBudgets = store.collection(db, 'ledgerPersonalBudgets');
   let cleanup = [];
   let generation = 0;
   let writable = false;
@@ -82,20 +83,20 @@ export async function connectLedger({showLedger, hideLedger}) {
       return;
     }
     if (attempt !== generation) return;
-    let currentRecords, currentBudgets, currentAssets=null;
+    let currentRecords, currentBudgets, currentAssets=null, currentPersonalBudgets=null;
     function publish() {
       if (attempt !== generation || !currentRecords || !currentBudgets) return;
       writable = true;
-      showLedger({records: currentRecords, budgets: currentBudgets, assets: currentAssets, names, defaultPerson});
+      showLedger({records: currentRecords, budgets: currentBudgets, assets: currentAssets, personalBudgets: currentPersonalBudgets, names, defaultPerson});
     }
-    const listen = (path, apply, optional=false) => store.onSnapshot(path, {includeMetadataChanges:true}, snapshot => {
+    const listen = (path, apply, onError) => store.onSnapshot(path, {includeMetadataChanges:true}, snapshot => {
       if (!snapshot.metadata.fromCache || writable) {
         apply(snapshot.docs);
         publish();
       }
     }, error => {
       if (attempt !== generation) return;
-      if (optional) {currentAssets=null;publish();return;}
+      if (onError) {onError();publish();return;}
       fail(error);
     });
     cleanup.push(listen(records, docs => {
@@ -106,10 +107,17 @@ export async function connectLedger({showLedger, hideLedger}) {
     }));
     cleanup.push(listen(assets, docs => {
       currentAssets = docs.map(doc => doc.data());
-    }, true));
+    }, () => {currentAssets=null;}));
+    cleanup.push(listen(personalBudgets, docs => {
+      currentPersonalBudgets = Object.fromEntries(docs.map(doc => [doc.id,doc.data()]));
+    }, () => {currentPersonalBudgets=null;}));
   });
 
   return {
+    async savePersonalBudget(period, limits) {
+      if (!writable) throw new Error('먼저 허용된 Google 계정으로 로그인해 주세요.');
+      await store.setDoc(store.doc(personalBudgets,period),limits,{merge:true});
+    },
     async saveAsset(item) {
       if (!writable) throw new Error('sign-in required');
       await store.setDoc(store.doc(assets,item.id),item);
