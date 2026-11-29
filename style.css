@@ -83,7 +83,18 @@
  #ledger-app > header {flex-direction:column;align-items:stretch;gap:8px}
  .header-actions {justify-content:flex-end}
 }
+.brand-title::after {
+ content:"";
+ position:absolute;
+ inset:0;
+ pointer-events:none;
+ background-image:linear-gradient(#8556a3,#8556a3),linear-gradient(#8556a3,#8556a3),linear-gradient(#8556a3,#8556a3);
+ background-size:8.8% clamp(1.5px,.35vw,3px);
+ background-position:29.2% 87%,63.9% 87%,87.4% 87%;
+ background-repeat:no-repeat;
+}
 @media(forced-colors:active),print {
+ .brand-title::after {display:none}
  .brand-title {background:none;aspect-ratio:auto;width:auto}
  .brand-title > span {position:static;width:auto;height:auto;clip-path:none}
 }

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#faf6ef"><title>지대로 사는 재미</title><link rel="stylesheet" href="style.css?v=brand-b"><script defer src="install.js"></script><script defer src="app.js?v=display-names"></script>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#faf6ef"><title>지대로 사는 재미</title><link rel="stylesheet" href="style.css?v=brand-underline"><script defer src="install.js"></script><script defer src="app.js?v=display-names"></script>
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" type="image/png" href="./app-icon-192.png">
 <link rel="apple-touch-icon" href="./app-icon-180.png">
@@ -8,12 +8,12 @@
 </head>
 <body>
 <section id="login-panel" class="panel login-panel" aria-labelledby="login-title">
- <h1 id="login-title" class="brand-title"><span>지대로 사는 재미</span></h1>
+ <h1 id="login-title" class="brand-title"><span><u>지</u>대로 <u>사</u>는 <u>재</u>미</span></h1>
  <p id="login-message" role="status">로그인 연결을 확인하고 있어요.</p>
  <button id="google-login" class="primary" hidden>Google 계정으로 로그인</button>
  <button type="button" class="subtle" data-install-app>앱 설치</button>
 </section>
-<div id="ledger-app" hidden><header><div class="brand"><h1 class="brand-title"><span>지대로 사는 재미</span></h1></div><div class="header-actions"><button type="button" class="subtle" data-install-app>앱 설치</button><button id="google-logout" class="subtle">로그아웃</button><button id="add" class="primary">＋ 기록</button></div></header>
+<div id="ledger-app" hidden><header><div class="brand"><h1 class="brand-title"><span><u>지</u>대로 <u>사</u>는 <u>재</u>미</span></h1></div><div class="header-actions"><button type="button" class="subtle" data-install-app>앱 설치</button><button id="google-logout" class="subtle">로그아웃</button><button id="add" class="primary">＋ 기록</button></div></header>
 <main><div class="period"><button id="prev" aria-label="이전 기간">‹</button><strong id="period"></strong><button id="next" aria-label="다음 기간">›</button></div><nav aria-label="주 메뉴" id="nav">
   <button data-tab="ledger"><span class="tab-character" aria-hidden="true"></span>가계부</button>
   <button data-tab="budget"><span class="tab-character" aria-hidden="true"></span>예산</button>
