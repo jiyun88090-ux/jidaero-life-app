@@ -234,6 +234,13 @@ function daeheeDebitCard(assets){
  const named=cards.filter(item=>item.name.trim()==='대희 체크카드');
  return named.length===1?named[0]:cards.length===1?cards[0]:null;
 }
+function debitPaymentAsset(person, assets){
+ if(person!=='남편')return jiyunBank(assets);
+ const card=daeheeDebitCard(assets);
+ if(card||assets.some(item=>item.kind==='check'&&item.person==='남편'))return card;
+ const banks=assets.filter(item=>item.kind==='bank'&&item.person==='남편'&&item.name.trim()==='대희 통장');
+ return banks.length===1?banks[0]:null;
+}
 const paymentLabels={bank:'통장',check:'체크카드',card:'신용카드',cash:'현금'};
 function paymentValue(record, assets){
  if(paymentMethods.includes(record?.account))return record.account;
@@ -243,9 +250,9 @@ let paymentOrigin;
 function recordPayment(payment, person, assets, original){
  if(payment==='체크카드'){
   const isDaehee=person==='남편';
-  const asset=isDaehee?daeheeDebitCard(assets):jiyunBank(assets);
+  const asset=debitPaymentAsset(person,assets);
   if(!asset)throw Error(isDaehee
-   ? '자산 탭에서 대희 소유의 체크카드를 등록해 주세요. 여러 장이면 사용할 카드에 ‘대희 체크카드’라는 이름을 지정해 주세요.'
+   ? '자산 탭에서 대희 체크카드나 대희 통장을 확인해 주세요. 체크카드가 여러 장이면 사용할 카드 이름을 ‘대희 체크카드’로 지정해 주세요.'
    : '자산 탭에서 지윤 소유의 통장을 ‘지윤 통장’이라는 이름으로 하나 등록해 주세요.');
   return {account:'체크카드',assetId:asset.id};
  }
@@ -402,8 +409,8 @@ function updatePaymentHint(){
  const isCheck=form.elements.payment.value==='체크카드';
  const legacy=!form.elements.payment.value&&paymentOrigin?.account;
  hint.hidden=!isCheck&&!legacy;
- const target=form.elements.person.value==='남편'?'대희 체크카드':'지윤 통장';
- hint.textContent=isCheck?target+'에 자동으로 연결돼요.':legacy?'기존 결제수단: '+legacy:'';
+ const target=isCheck?debitPaymentAsset(form.elements.person.value,state.assets??[]):null;
+ hint.textContent=isCheck?(target?target.name+'에 자동으로 연결돼요.':'자산 탭에서 연결할 계좌나 체크카드를 확인해 주세요.'):legacy?'기존 결제수단: '+legacy:'';
 }
 function updateRecordCategory(){
  const {type,category}=document.querySelector('#form').elements;
