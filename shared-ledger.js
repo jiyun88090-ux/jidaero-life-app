@@ -3,6 +3,7 @@ import {firebaseConfig} from './firebase-config.js';
 const sdk = 'https://www.gstatic.com/firebasejs/12.5.0/';
 const changed = (before, after) => JSON.stringify(before) !== JSON.stringify(after);
 const debitCardPrefix = '[체크카드]\n';
+const mortgagePrefix = '[주택자금대출]\n';
 
 export async function connectLedger({showLedger, hideLedger}) {
   const login = document.querySelector('#google-login');
@@ -109,9 +110,14 @@ export async function connectLedger({showLedger, hideLedger}) {
     cleanup.push(listen(assets, docs => {
       currentAssets = docs.map(doc => {
         const item=doc.data();
-        return item.kind==='other'&&item.amount===0&&item.memo?.startsWith(debitCardPrefix)
-          ? {...item,kind:'check',memo:item.memo.slice(debitCardPrefix.length)}
-          : item;
+        if(item.kind==='other'&&item.amount===0&&item.memo?.startsWith(debitCardPrefix)){
+          return {...item,kind:'check',memo:item.memo.slice(debitCardPrefix.length)};
+        }
+        if(item.kind==='loan'){
+          if(item.memo?.startsWith(mortgagePrefix))return {...item,kind:'mortgage',memo:item.memo.slice(mortgagePrefix.length)};
+          if(/주택\s*(?:자금|담보)\s*대출|주담대/.test(item.name))return {...item,kind:'mortgage'};
+        }
+        return item;
       });
     }, () => {currentAssets=null;}));
     cleanup.push(listen(personalBudgets, docs => {
@@ -126,8 +132,10 @@ export async function connectLedger({showLedger, hideLedger}) {
     },
     async saveAsset(item) {
       if (!writable) throw new Error('sign-in required');
-      // Store debit cards within the existing asset schema.
-      const stored=item.kind==='check'?{...item,kind:'other',memo:debitCardPrefix+item.memo}:item;
+      // Store the additional types within the existing asset schema.
+      let stored=item;
+      if(item.kind==='check')stored={...item,kind:'other',memo:debitCardPrefix+item.memo};
+      if(item.kind==='mortgage')stored={...item,kind:'loan',memo:mortgagePrefix+item.memo};
       await store.setDoc(store.doc(assets,item.id),stored);
     },
     async deleteAsset(id) {

@@ -223,7 +223,7 @@ const assetKinds = {
  bank:'통장',check:'체크카드',card:'신용카드',deposit:'저축',investment:'주식',
  cash:'현금',other:'기타 자산',loan:'대출',debt:'기타 부채'
 };
-const isDebt = kind => ['card','loan','debt'].includes(kind);
+const isDebt = kind => ['card','loan','debt','mortgage'].includes(kind);
 const paymentAsset = item => ['bank','check','card','cash'].includes(item.kind);
 let editingAsset = null;
 let assetPerson = null;
@@ -260,18 +260,20 @@ function assetsPanel(rs){
   '<section class="panel"><div class="section-head"><h2>자산별 사용 내역</h2><button class="primary" data-asset-add>＋ 추가</button></div>'+
   '<p class="note muted">집계 기간 '+esc($('#period').textContent)+'</p><div class="asset-tabs" aria-label="자산 종류">'+kindTabs+'</div>'+
   (cards||'<p class="muted asset-empty">등록한 '+assetKinds[assetKind]+' 항목이 없어요.</p>')+
-  (unlinked.length?'<details class="asset-unlinked"><summary>자산 미지정 지출 '+unlinked.length+'건 · '+won(sum(unlinked,'expense'))+'</summary><p class="note muted">거래를 눌러 계좌·결제수단을 지정할 수 있어요.</p>'+assetTransactions(unlinked,'')+'</details>':'')+'</section>';
+  (unlinked.length?'<details class="asset-unlinked"><summary>자산 미지정 지출 '+unlinked.length+'건 · '+won(sum(unlinked,'expense'))+'</summary><p class="note muted">거래를 눌러 계좌·결제수단을 지정할 수 있어요.</p>'+assetTransactions(unlinked,'')+'</details>':'')+'</section>'+
+  '<section class="panel asset-mortgages"><div class="section-head"><h2>주택자금대출</h2><button data-asset-add="mortgage">＋ 추가</button></div>'+
+  (items.filter(item=>item.kind==='mortgage').map(item=>'<button class="row" data-asset="'+esc(item.id)+'"><span class="tx"><strong>'+esc(item.name)+'</strong><small>'+esc(item.date)+' 기준</small></span><strong class="amount expense">'+won(item.amount)+'</strong></button>').join('')||'<p class="muted asset-empty">등록한 주택자금대출이 없어요.</p>')+'</section>';
 }
 function assetTransactions(records, empty){
  return records.map(r=>'<button class="row" data-id="'+esc(r.id)+'"><span class="tx"><strong>'+esc(r.title)+'</strong><small>'+esc(r.date)+' · '+esc(personLabel(r.person))+' · '+esc(r.account)+'</small></span><strong class="amount expense">'+won(r.amount)+'</strong></button>').join('')||'<p class="note muted">'+empty+'</p>';
 }
-function openAsset(item){
+function openAsset(item, kind=assetKind){
  const form=$('#asset-form');
  editingAsset=item?.id??null;
  $('#asset-title').textContent=item?'자산 수정':'자산 추가';
  $('#asset-error').textContent='';
  $('#asset-remove').hidden=!item;
- form.elements.kind.value=item?.kind??assetKind;
+ form.elements.kind.value=item?.kind??kind;
  form.elements.name.value=item?.name??'';
  form.elements.amount.value=formatAmount(String(item?.amount??''));
  form.elements.person.innerHTML=personOptions(['아내','남편','공동'],item?.person??assetPerson??state.defaultPerson??'아내');
@@ -285,7 +287,7 @@ function updateAssetAmountLabel(){
  const check=kind.value==='check';
  amount.closest('label').hidden=date.closest('label').hidden=check;
  amount.required=date.required=!check;
- memo.maxLength=check?493:500;
+ memo.maxLength=check?493:kind.value==='mortgage'?491:500;
  $('#asset-amount-label').textContent={card:'미결제액',investment:'현재 평가금액'}[kind.value]??(isDebt(kind.value)?'갚을 금액':'현재 잔액');
 }
 $('#asset-form').addEventListener('change',event=>{
@@ -321,7 +323,7 @@ $('#asset-form').addEventListener('submit',async event=>{
  try{
   await sharedLedger.saveAsset(item);
   assetPerson=item.person;
-  assetKind=item.kind;
+  if(item.kind!=='mortgage')assetKind=item.kind;
   $('#asset-dialog').close();
   render();
   notify('저장했어요.');
@@ -481,7 +483,7 @@ $('#content').onclick=e=>{
  if(b.dataset.assetPerson){assetPerson=b.dataset.assetPerson;assetDetail='';render();return;}
  if(b.dataset.assetKind){assetKind=b.dataset.assetKind;assetDetail='';render();return;}
  if(b.dataset.assetDetail){assetDetail=assetDetail===b.dataset.assetDetail?'':b.dataset.assetDetail;render();return;}
- if('assetAdd' in b.dataset){openAsset();return;}
+ if('assetAdd' in b.dataset){openAsset(null,b.dataset.assetAdd||assetKind);return;}
  if(b.dataset.asset){const item=state.assets?.find(asset=>asset.id===b.dataset.asset);if(item)openAsset(item);return;}
  if(b.dataset.recordDate){openRecord({date:b.dataset.recordDate},true);return;}
  if(b.dataset.id)openRecord(state.records.find(r=>r.id===b.dataset.id));
@@ -509,7 +511,7 @@ $('#content').oninput=e=>{
 };
 $('#content').onchange=e=>{if(e.target.id==='person'){person=e.target.value;render();}};
 async function startSharedLedger(){
- const {connectLedger}=await import('./shared-ledger.js?v=asset-wallets');
+ const {connectLedger}=await import('./shared-ledger.js?v=asset-wallets-home-loan');
  sharedLedger=await connectLedger({
   showLedger(data){
    state=data;
