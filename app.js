@@ -5,7 +5,7 @@ const categories = [
  '건강','교통/차량','사회생활','패션/미용','대출이자','소멸성 보험',
  '문화생활','통신','개인용돈','공과금','경조사','선물'
 ];
-const paymentMethods = ['카드','현금'];
+const paymentMethods = ['체크카드','신용카드','현금','통장'];
 const types = {expense:'지출',income:'수입',transfer:'이체'};
 const personLabel = person => state?.names?.[person] || person;
 const personOptions = (people, selected) => people.map(person =>
@@ -225,6 +225,23 @@ const assetKinds = {
 };
 const isDebt = kind => ['card','loan','debt','mortgage'].includes(kind);
 const paymentAsset = item => ['bank','check','card','cash'].includes(item.kind);
+function jiyunBank(assets){
+ const matches=assets.filter(item=>item.kind==='bank'&&item.person==='아내'&&item.name.trim()==='지윤 통장');
+ return matches.length===1?matches[0]:null;
+}
+function recordPayment(payment, person, assets){
+ if(payment==='method:체크카드'){
+  const bank=jiyunBank(assets);
+  if(!bank)throw Error('자산 탭에서 지윤 소유의 통장을 ‘지윤 통장’이라는 이름으로 하나 등록해 주세요.');
+  return {account:'체크카드',assetId:bank.id};
+ }
+ if(payment.startsWith('asset:')){
+  const asset=assets.find(item=>item.id===payment.slice(6)&&paymentAsset(item)&&(item.person===person||item.person==='공동'));
+  if(!asset)throw Error('계좌·결제수단을 다시 선택해 주세요.');
+  return {account:asset.name,assetId:asset.id};
+ }
+ return {account:payment.slice(7),assetId:''};
+}
 let editingAsset = null;
 let assetPerson = null;
 let assetKind = 'bank';
@@ -367,14 +384,21 @@ function ledgerResults(filtered){
  return list(filtered);
 }
 function options(items,value){return items.map(item=>'<option'+(item===value?' selected':'')+'>'+esc(item)+'</option>').join('');}
-function updatePaymentOptions(account='카드', assetId=''){
+function updatePaymentOptions(account='', assetId=''){
  const {person,payment}=document.querySelector('#form').elements;
  const assets=(state.assets??[]).filter(item=>paymentAsset(item)&&(item.person===person.value||item.person==='공동'));
- const selected=assets.some(item=>item.id===assetId);
- const methods=selected||paymentMethods.includes(account)?paymentMethods:[...paymentMethods,account];
- payment.innerHTML=methods.map(method=>'<option value="'+esc('method:'+method)+'">'+esc(method||'미지정')+'</option>').join('')+
+ const selected=account!=='체크카드'&&assets.some(item=>item.id===assetId);
+ const methods=selected||!account||paymentMethods.includes(account)?paymentMethods:[...paymentMethods,account];
+ payment.innerHTML='<option value="">선택해 주세요</option>'+
+  methods.map(method=>'<option value="'+esc('method:'+method)+'">'+esc(method)+'</option>').join('')+
   (assets.length?'<optgroup label="등록한 자산">'+assets.map(item=>'<option value="'+esc('asset:'+item.id)+'">'+esc(item.name+' · '+assetKinds[item.kind]+(item.person==='공동'?' · 공동':''))+'</option>').join('')+'</optgroup>':'');
- payment.value=selected?'asset:'+assetId:'method:'+account;
+ payment.value=selected?'asset:'+assetId:account?'method:'+account:'';
+ updatePaymentHint();
+}
+function updatePaymentHint(){
+ const form=$('#form');
+ const hint=$('#payment-hint');
+ hint.hidden=form.elements.payment.value!=='method:체크카드';
 }
 function updateRecordCategory(){
  const {type,category}=document.querySelector('#form').elements;
@@ -385,9 +409,9 @@ function openRecord(r, draft=false){
  const type=r?.type??'expense';
  budgetMode=false;editing=draft?null:r?.id??null;photo=r?.photo??null;
  $('#form-title').textContent=editing?'기록 상세':'새 기록';$('#remove').hidden=!editing;$('#error').textContent='';
- $('#fields').innerHTML='<div class="field-grid"><label>유형<select name="type">'+Object.entries(types).map(([k,v])=>'<option value="'+k+'"'+(k===r?.type?' selected':'')+'>'+v+'</option>').join('')+'</select></label><label>금액<input name="amount" type="text" inputmode="numeric" required value="'+formatAmount(String(r?.amount??''))+'"></label><label class="full">거래 이름<input name="title" required maxlength="80" value="'+esc(r?.title)+'"></label><label>날짜<input name="date" type="date" required value="'+esc(r?.date??(key()===iso(anchor).slice(0,7)?today:iso(cursor)))+'"></label><label>항목<select name="category">'+options(categoriesFor(type),categoryFor(type,r?.category))+'</select></label><label>결제한 사람<select name="person">'+personOptions(['아내','남편'],r?.person??state?.defaultPerson)+'</select></label><label>계좌·결제수단<select name="payment"></select></label><label class="full">메모<textarea name="memo" maxlength="500">'+esc(r?.memo)+'</textarea></label><label class="full">사진 첨부<input name="photo" type="file" accept="image/*"></label><div class="full" id="photo-preview">'+(r?img(r,'preview-photo'):'')+'</div><label class="full" id="repeat-field"><span><input style="width:auto;min-height:0" name="repeat" type="checkbox" '+(r?.repeat?'checked':'')+'> 매월 반복 표시</span><small>다음 기간의 고정 수입·지출 예상에 포함돼요.</small></label></div>'+(r?.source?'<p class="note muted">'+esc(r.source)+'</p>':'');
+ $('#fields').innerHTML='<div class="field-grid"><label>유형<select name="type">'+Object.entries(types).map(([k,v])=>'<option value="'+k+'"'+(k===r?.type?' selected':'')+'>'+v+'</option>').join('')+'</select></label><label>금액<input name="amount" type="text" inputmode="numeric" required value="'+formatAmount(String(r?.amount??''))+'"></label><label class="full">거래 이름<input name="title" required maxlength="80" value="'+esc(r?.title)+'"></label><label>날짜<input name="date" type="date" required value="'+esc(r?.date??(key()===iso(anchor).slice(0,7)?today:iso(cursor)))+'"></label><label>항목<select name="category">'+options(categoriesFor(type),categoryFor(type,r?.category))+'</select></label><label>결제한 사람<select name="person">'+personOptions(['아내','남편'],r?.person??state?.defaultPerson)+'</select></label><label>계좌·결제수단<select name="payment" aria-describedby="payment-hint"></select><small id="payment-hint" hidden>지윤 통장에 자동으로 연결돼요.</small></label><label class="full">메모<textarea name="memo" maxlength="500">'+esc(r?.memo)+'</textarea></label><label class="full">사진 첨부<input name="photo" type="file" accept="image/*"></label><div class="full" id="photo-preview">'+(r?img(r,'preview-photo'):'')+'</div><label class="full" id="repeat-field"><span><input style="width:auto;min-height:0" name="repeat" type="checkbox" '+(r?.repeat?'checked':'')+'> 매월 반복 표시</span><small>다음 기간의 고정 수입·지출 예상에 포함돼요.</small></label></div>'+(r?.source?'<p class="note muted">'+esc(r.source)+'</p>':'');
  updateRecordCategory();
- updatePaymentOptions(r?.account??'카드',r?.assetId);
+ updatePaymentOptions(r?.account,r?.assetId);
  $('#dialog').showModal();
 }
 function openBudget(){
@@ -414,9 +438,10 @@ async function compress(file){
 }
 $('#form').addEventListener('change',event=>{
  if(event.target.name==='type')updateRecordCategory();
+ if(event.target.name==='payment')updatePaymentHint();
  if(event.target.name==='person'){
   const payment=event.currentTarget.elements.payment.value;
-  if(payment.startsWith('asset:'))updatePaymentOptions('카드',payment.slice(6));
+  if(payment.startsWith('asset:'))updatePaymentOptions('',payment.slice(6));
   else updatePaymentOptions(payment.slice(7));
  }
 });
@@ -456,10 +481,8 @@ $('#form').addEventListener('submit',async e=>{
    }
    const previous=state.records.find(r=>r.id===editing), file=data.get('photo');
    if(file?.size){try{photo=await compress(file);}catch{throw new Error('이 사진을 읽을 수 없어요. JPG나 PNG 사진으로 다시 시도해 주세요.');}}
-   const payment=String(data.get('payment'));
-   const asset=(state.assets??[]).find(item=>'asset:'+item.id===payment&&paymentAsset(item)&&(item.person===data.get('person')||item.person==='공동'));
-   if(payment.startsWith('asset:')&&!asset)throw Error('계좌·결제수단을 다시 선택해 주세요.');
-   const record={account:asset?.name??payment.slice(7),assetId:asset?.id??'',...Object.fromEntries(['type','title','date','category','person','memo'].map(k=>[k,String(data.get(k)).trim()])),id:editing??(globalThis.crypto?.randomUUID?.()??String(Date.now())),amount,photo,sample:!photo&&!!previous?.sample,source:previous?.source??'',repeat:data.has('repeat'),repeatStopped:!data.has('repeat')&&!!(previous?.repeat||previous?.repeatStopped)};
+   const payment=recordPayment(String(data.get('payment')),data.get('person'),state.assets??[]);
+   const record={...payment,...Object.fromEntries(['type','title','date','category','person','memo'].map(k=>[k,String(data.get(k)).trim()])),id:editing??(globalThis.crypto?.randomUUID?.()??String(Date.now())),amount,photo,sample:!photo&&!!previous?.sample,source:previous?.source??'',repeat:data.has('repeat'),repeatStopped:!data.has('repeat')&&!!(previous?.repeat||previous?.repeatStopped)};
    record.category=categoryFor(record.type,record.category);
    record.repeat=supportsRepeat(record.type)&&record.repeat;
    if(!record.title)throw new Error('거래 이름을 입력해 주세요.');
