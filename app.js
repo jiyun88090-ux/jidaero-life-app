@@ -273,16 +273,20 @@ let editingAsset = null;
 let assetPerson = null;
 let assetKind = 'bank';
 let assetDetail = '';
+const assetStart = iso(periodStart(2026,10));
+function assetTotals(owner, records, items, asOf){
+ const movements=records.filter(record=>record.person===owner&&record.date>=assetStart&&record.date<=asOf);
+ const cashFlow=sum(movements,'income')-sum(movements,'expense');
+ const holdings=items.filter(item=>['deposit','investment','other'].includes(item.kind)).reduce((total,item)=>total+item.amount,0);
+ const debt=items.filter(item=>isDebt(item.kind)).reduce((total,item)=>total+item.amount,0);
+ return {cashFlow,holdings,gross:cashFlow+holdings,debt};
+}
 function assetsPanel(rs){
  const owner=assetPerson??state.defaultPerson??'아내';
  const items=state.assets?.filter(item=>item.person===owner);
  if(!items)return '<section class="panel"><h2>자산</h2><p class="empty">자산을 불러오지 못했어요. 페이지를 새로고침해 주세요.</p></section>';
- const balances=items.reduce((totals,item)=>{
-  if(item.kind==='check')return totals;
-  totals[isDebt(item.kind)?1:0]+=item.amount;
-  return totals;
- },[0,0]);
- const totals=[['총자산',balances[0]],['총부채',balances[1]],['순자산',balances[0]-balances[1]]];
+ const {cashFlow,holdings,gross,debt}=assetTotals(owner,state.records,items,dates());
+ const totals=[['총자산',gross],['총부채',debt],['순자산',gross-debt]];
  const summary='<div class="summary">'+totals.map(([title,value])=>'<div class="metric"><span>'+title+'</span><strong>'+won(value)+'</strong></div>').join('')+'</div>';
  const allExpenses=rs.filter(r=>r.type==='expense').map(record=>({record,ids:expenseAssets(record,state.assets)}));
  const unlinked=allExpenses.filter(({record,ids})=>record.person===owner&&!ids.length).map(({record})=>record);
@@ -303,7 +307,8 @@ function assetsPanel(rs){
    (assetDetail===item.id?assetTransactions(linked,'이 기간에 연결된 지출이 없어요.'):'')+'</article>';
  }).join('');
  return '<section class="panel"><h2>자산</h2><div class="asset-tabs" aria-label="자산 소유자">'+ownerTabs+'</div>'+summary+
-  '<p class="note muted">잔액·미결제액·주식 평가금액은 직접 입력해요. 체크카드 지출은 통장과 체크카드에서 모두 볼 수 있고, 전체 지출에는 한 번만 반영돼요.</p></section>'+
+  '<p class="note muted">'+esc(assetStart)+'부터 누적 수입 − 지출 <strong>'+won(cashFlow)+'</strong> · 저축·주식·기타 자산 <strong>'+won(holdings)+'</strong></p>'+
+  '<p class="note muted">이체는 수입·지출 집계에서 제외해요. 통장과 현금에 직접 입력한 잔액은 자산별 화면에서 볼 수 있어요.</p></section>'+
   '<section class="panel"><div class="section-head"><h2>자산별 사용 내역</h2><button class="primary" data-asset-add>＋ 추가</button></div>'+
   '<p class="note muted">집계 기간 '+esc($('#period').textContent)+'</p><div class="asset-tabs" aria-label="자산 종류">'+kindTabs+'</div>'+
   (cards||'<p class="muted asset-empty">등록한 '+assetKinds[assetKind]+' 항목이 없어요.</p>')+
