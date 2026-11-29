@@ -274,6 +274,7 @@ function recordPayment(payment, person, assets, original){
  return {account:payment,assetId:''};
 }
 let editingAsset = null;
+let pendingOpeningAmount = '';
 let assetPerson = null;
 let assetKind = 'bank';
 let assetDetail = '';
@@ -346,27 +347,69 @@ function openAsset(item, kind=assetKind){
  form.elements.person.innerHTML=personOptions(['아내','남편','공동'],item?.person??assetPerson??state.defaultPerson??'아내');
  form.elements.date.value=item?.date??today;
  form.elements.memo.value=item?.memo??'';
+ form.elements.balanceMode.value='';
+ pendingOpeningAmount=form.elements.amount.value;
  updateAssetAmountLabel();
  $('#asset-dialog').showModal();
 }
+function assetBalance(item, asOf=dates()){
+ const assets=state.assets.filter(asset=>asset.person===item.person);
+ return assetTotals(item.person,state.records,assets,asOf).bankBalances.get(item.id);
+}
+function editBank(form){
+ const item=state.assets?.find(asset=>asset.id===editingAsset);
+ return item?.kind==='bank'&&form.elements.kind.value==='bank'?item:null;
+}
+function updateDifferencePreview(form){
+ const note=$('#asset-difference-note');
+ const item=editBank(form);
+ const difference=!!item&&form.elements.balanceMode.value==='difference';
+ note.hidden=!difference;
+ if(!difference)return;
+ const balance=assetBalance(item);
+ const raw=form.elements.amount.value.replace(/,/g,'');
+ const delta=Number(raw)-balance;
+ note.textContent='가계부 잔액 '+won(balance)+(raw?' · 기록할 차액 '+(delta>0?'+':'')+won(delta):'');
+}
 function updateAssetAmountLabel(){
- const {kind,amount,date,memo}=$('#asset-form').elements;
+ const form=$('#asset-form');
+ const {kind,amount,date,memo,balanceMode}=form.elements;
+ const bank=editBank(form);
+ const difference=!!bank&&balanceMode.value==='difference';
+ $('#asset-balance-mode').hidden=!bank;
+ for(const name of ['kind','person','name','date','memo'])form.elements[name].disabled=difference;
  const check=kind.value==='check';
  amount.closest('label').hidden=date.closest('label').hidden=check;
  amount.required=date.required=!check;
  $('#asset-date-label').textContent=kind.value==='bank'||kind.value==='cash'?'시작 금액 등록일':'잔액 기준일';
  memo.maxLength=check?493:kind.value==='mortgage'?491:500;
- $('#asset-amount-label').textContent={bank:'시작 금액',cash:'시작 금액',card:'미결제액',investment:'현재 평가금액'}[kind.value]??(isDebt(kind.value)?'갚을 금액':'현재 잔액');
- $('#asset-opening-note').hidden=kind.value!=='bank'&&kind.value!=='cash';
+ $('#asset-amount-label').textContent=difference?'실제 통장 잔액':({bank:'시작 금액',cash:'시작 금액',card:'미결제액',investment:'현재 평가금액'}[kind.value]??(isDebt(kind.value)?'갚을 금액':'현재 잔액'));
+ $('#asset-opening-note').hidden=difference||(kind.value!=='bank'&&kind.value!=='cash');
+ updateDifferencePreview(form);
 }
 $('#asset-form').addEventListener('change',event=>{
  if(event.target.name==='kind')updateAssetAmountLabel();
+ if(event.target.name==='balanceMode'){
+  const form=event.currentTarget;
+  const bank=editBank(form);
+  if(bank&&event.target.value==='difference'){
+   pendingOpeningAmount=form.elements.amount.value;
+   if(Number(pendingOpeningAmount.replace(/,/g,''))===bank.amount)form.elements.amount.value='';
+  }else if(form.elements.kind.disabled){
+   form.elements.amount.value=pendingOpeningAmount;
+  }
+  updateAssetAmountLabel();
+ }
 });
 $('#asset-form').addEventListener('input',event=>{
  if(event.target.name==='amount'&&!event.isComposing)formatAmountInput(event.target);
+ if(event.target.name==='amount')updateDifferencePreview(event.currentTarget);
 });
 $('#asset-form').addEventListener('compositionend',event=>{
- if(event.target.name==='amount')formatAmountInput(event.target);
+ if(event.target.name==='amount'){
+  formatAmountInput(event.target);
+  updateDifferencePreview(event.currentTarget);
+ }
 });
 $('#asset-close').onclick=()=>$('#asset-dialog').close();
 $('#asset-form').addEventListener('submit',async event=>{
@@ -378,6 +421,34 @@ $('#asset-form').addEventListener('submit',async event=>{
  const name=String(data.get('name')).trim();
  const error=$('#asset-error');
  error.textContent='';
+ const bank=editBank(form);
+ if(bank&&amount!==bank.amount&&!data.get('balanceMode')){
+  error.textContent='통장 차액으로 기록할지, 시작 금액을 바꿀지 선택해 주세요.';
+  form.elements.balanceMode.focus();
+  return;
+ }
+ if(bank&&data.get('balanceMode')==='difference'){
+  const date=dates();
+  const delta=amount-assetBalance(bank,date);
+  if(!/^\d+$/.test(raw)||!Number.isSafeInteger(amount)||amount>999999999999||Math.abs(delta)>999999999999){
+   error.textContent='실제 잔액과 차액을 확인해 주세요.';
+   return;
+  }
+  if(!delta){
+   error.textContent='가계부 잔액과 같아서 기록할 차액이 없어요.';
+   return;
+  }
+  const record={id:crypto.randomUUID(),title:'통장 차액',type:delta>0?'income':'expense',amount:Math.abs(delta),
+   category:delta>0?'기타 수입':'기타',date,person:bank.person,account:bank.name,assetId:bank.id,memo:''};
+  submit.disabled=true;
+  try{
+   await persist({...state,records:[...state.records,record]});
+   $('#asset-dialog').close();
+   notify('통장 차액을 기록했어요.');
+  }catch{error.textContent='통장 차액을 저장하지 못했어요. 다시 시도해 주세요.';}
+  finally{submit.disabled=false;}
+  return;
+ }
  if(String(data.get('memo')).trim().length>form.elements.memo.maxLength){
   error.textContent='메모를 '+form.elements.memo.maxLength+'자 이하로 줄여 주세요.';
   return;
@@ -454,7 +525,7 @@ function openRecord(r, draft=false){
  const type=r?.type??'expense';
  budgetMode=false;editing=draft?null:r?.id??null;photo=r?.photo??null;
  $('#form-title').textContent=editing?'기록 상세':'새 기록';$('#remove').hidden=!editing;$('#error').textContent='';
- $('#fields').innerHTML='<div class="field-grid"><label>유형<select name="type">'+Object.entries(types).map(([k,v])=>'<option value="'+k+'"'+(k===r?.type?' selected':'')+'>'+v+'</option>').join('')+'</select></label><label>금액<input name="amount" type="text" inputmode="numeric" required value="'+formatAmount(String(r?.amount??''))+'"></label><label class="full">거래 이름<input name="title" required maxlength="80" value="'+esc(r?.title)+'"></label><label>날짜<input name="date" type="date" required value="'+esc(r?.date??(key()===iso(anchor).slice(0,7)?today:iso(cursor)))+'"></label><label>항목<select name="category">'+options(categoriesFor(type),categoryFor(type,r?.category))+'</select></label><label>결제한 사람<select name="person">'+personOptions(['아내','남편'],r?.person??state?.defaultPerson)+'</select></label><label>계좌·결제수단<select name="payment" aria-describedby="payment-hint"></select><small id="payment-hint" hidden>지윤 통장에 자동으로 연결돼요.</small></label><label class="full">메모<textarea name="memo" maxlength="500">'+esc(r?.memo)+'</textarea></label><label class="full">사진 첨부<input name="photo" type="file" accept="image/*"></label><div class="full" id="photo-preview">'+(r?img(r,'preview-photo'):'')+'</div><label class="full" id="repeat-field"><span><input style="width:auto;min-height:0" name="repeat" type="checkbox" '+(r?.repeat?'checked':'')+'> 매월 반복 표시</span><small>다음 기간의 고정 수입·지출 예상에 포함돼요.</small></label></div>'+(r?.source?'<p class="note muted">'+esc(r.source)+'</p>':'');
+ $('#fields').innerHTML='<div class="field-grid"><label>유형<select name="type">'+Object.entries(types).map(([k,v])=>'<option value="'+k+'"'+(k===r?.type?' selected':'')+'>'+v+'</option>').join('')+'</select></label><label>금액<input name="amount" type="text" inputmode="numeric" required value="'+formatAmount(String(r?.amount??''))+'"></label><label class="full">거래 이름<input name="title" required maxlength="80" value="'+esc(r?.title)+'"></label><label>날짜<input name="date" type="date" required value="'+esc(r?.date??(key()===iso(anchor).slice(0,7)?today:iso(cursor)))+'"></label><label>항목<select name="category">'+options(categoriesFor(type),categoryFor(type,r?.category))+'</select></label><label>결제한 사람<select name="person">'+personOptions(r?.person==='공동'?['아내','남편','공동']:['아내','남편'],r?.person??state?.defaultPerson)+'</select></label><label>계좌·결제수단<select name="payment" aria-describedby="payment-hint"></select><small id="payment-hint" hidden>지윤 통장에 자동으로 연결돼요.</small></label><label class="full">메모<textarea name="memo" maxlength="500">'+esc(r?.memo)+'</textarea></label><label class="full">사진 첨부<input name="photo" type="file" accept="image/*"></label><div class="full" id="photo-preview">'+(r?img(r,'preview-photo'):'')+'</div><label class="full" id="repeat-field"><span><input style="width:auto;min-height:0" name="repeat" type="checkbox" '+(r?.repeat?'checked':'')+'> 매월 반복 표시</span><small>다음 기간의 고정 수입·지출 예상에 포함돼요.</small></label></div>'+(r?.source?'<p class="note muted">'+esc(r.source)+'</p>':'');
  updateRecordCategory();
  paymentOrigin=r?.id||r?.account||r?.assetId?r:null;
  const payment=$('#form').elements.payment;

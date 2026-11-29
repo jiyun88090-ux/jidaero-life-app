@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#faf6ef"><title>지대로 사는 재미</title><link rel="stylesheet" href="style.css?v=all-asset-history"><script defer src="install.js"></script><script defer src="app.js?v=all-asset-history"></script>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#faf6ef"><title>지대로 사는 재미</title><link rel="stylesheet" href="style.css?v=all-asset-history"><script defer src="install.js"></script><script defer src="app.js?v=balance-difference"></script>
 <link rel="manifest" href="./manifest.webmanifest?v=couple-icon">
 <link rel="icon" type="image/png" href="./couple-icon-192.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/jidaero-life-app/apple-touch-icon.png?v=figurines">
@@ -28,9 +28,11 @@
    <label>종류<select name="kind"><optgroup label="보유 자산"><option value="bank">통장</option><option value="check">체크카드</option><option value="cash">현금</option><option value="deposit">저축·예적금</option><option value="investment">주식·투자</option><option value="other">기타 자산</option></optgroup><optgroup label="부채"><option value="card">신용카드</option><option value="loan">대출</option><option value="mortgage">주택자금대출</option><option value="debt">기타 부채</option></optgroup></select></label>
    <label>누구의 자산<select name="person"></select></label>
    <label class="full">이름<input name="name" required maxlength="80" placeholder="생활비 통장"></label>
+   <label class="full" id="asset-balance-mode" hidden>잔액을 어떻게 수정할까요?<select name="balanceMode"><option value="">수정 방식 선택</option><option value="difference">통장 차액으로 기록</option><option value="opening">시작 금액 직접 수정</option></select></label>
    <label><span id="asset-amount-label">현재 잔액</span><input name="amount" type="text" inputmode="numeric" required></label>
    <label><span id="asset-date-label">잔액 기준일</span><input name="date" type="date" required></label>
    <p class="full muted" id="asset-opening-note" hidden>가계부에 거래로 기록한 금액은 수입과 지출에 이미 반영돼요. 시작 금액에는 거래로 기록하기 전의 잔액을 입력해 주세요.</p>
+   <p class="full muted" id="asset-difference-note" aria-live="polite" hidden></p>
    <label class="full">메모<textarea name="memo" maxlength="500"></textarea></label>
   </div>
   <p id="asset-error" role="alert"></p>
