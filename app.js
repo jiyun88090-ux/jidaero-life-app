@@ -277,31 +277,32 @@ let editingAsset = null;
 let assetPerson = null;
 let assetKind = 'bank';
 let assetDetail = '';
-const assetStart = iso(periodStart(2026,10));
 function assetTotals(owner, records, items, asOf){
  const bank=['아내','남편'].includes(owner)?debitBank(owner,items):null;
- const opening=bank?.amount>0&&bank.date<=asOf?bank:null;
- const movements=records.filter(record=>record.person===owner&&record.date>=assetStart&&record.date<=asOf&&(!opening||record.date>opening.date));
- const bankMovements=opening?movements.filter(record=>{
+ const movements=records.filter(record=>record.person===owner&&record.date<=asOf);
+ const cashFlow=sum(movements,'income')-sum(movements,'expense');
+ const bankBalances=new Map(items.filter(item=>item.kind==='bank').map(item=>[item.id,item.date<=asOf?item.amount:0]));
+ for(const record of movements){
+  let bankId;
   if(record.type==='income'){
-   return record.assetId?record.assetId===bank.id:record.account!=='현금'&&record.account!=='신용카드'&&record.account!=='카드';
+   bankId=record.assetId||(!['현금','신용카드','카드'].includes(record.account)?bank?.id:null);
   }
-  return record.type==='expense'&&expenseAssets(record,items).includes(bank.id);
- }):movements;
- const cashFlow=sum(bankMovements,'income')-sum(bankMovements,'expense');
- const balance=(opening?.amount??0)+cashFlow;
- const holdings=items.filter(item=>['deposit','investment','other'].includes(item.kind)).reduce((total,item)=>total+item.amount,0);
+  if(record.type==='expense')bankId=expenseAssets(record,items).find(id=>bankBalances.has(id));
+  if(bankBalances.has(bankId))bankBalances.set(bankId,bankBalances.get(bankId)+(record.type==='income'?record.amount:-record.amount));
+ }
+ const opening=items.filter(item=>['bank','cash'].includes(item.kind)&&item.date<=asOf).reduce((total,item)=>total+item.amount,0);
+ const holdings=items.filter(item=>['deposit','investment','other'].includes(item.kind)&&item.date<=asOf).reduce((total,item)=>total+item.amount,0);
  const debt=items.filter(item=>item.kind!=='mortgage'&&isDebt(item.kind)).reduce((total,item)=>total+item.amount,0);
- return {bank,opening,balance,cashFlow,holdings,gross:balance+holdings,debt};
+ return {bankBalances,opening,cashFlow,holdings,gross:opening+cashFlow+holdings,debt};
 }
 function assetsPanel(rs){
  const owner=assetPerson??state.defaultPerson??'아내';
  const items=state.assets?.filter(item=>item.person===owner);
  if(!items)return '<section class="panel"><h2>자산</h2><p class="empty">자산을 불러오지 못했어요. 페이지를 새로고침해 주세요.</p></section>';
  const asOf=dates();
- const {bank,opening,balance,cashFlow,holdings,gross,debt}=assetTotals(owner,state.records,items,asOf);
+ const {bankBalances,opening,cashFlow,holdings,gross,debt}=assetTotals(owner,state.records,items,asOf);
  const totals=[['총자산',gross],['총부채',debt],['순자산',gross-debt]];
- const summary='<div class="summary">'+totals.map(([title,value])=>'<div class="metric"><span>'+title+'</span><strong>'+won(value)+'</strong></div>').join('')+'</div>';
+ const summary='<div class="summary asset-summary">'+totals.map(([title,value])=>'<div class="metric"><span>'+title+'</span><strong>'+won(value)+'</strong></div>').join('')+'</div>';
  const allExpenses=rs.filter(r=>r.type==='expense').map(record=>({record,ids:expenseAssets(record,state.assets)}));
  const unlinked=allExpenses.filter(({record,ids})=>record.person===owner&&!ids.length).map(({record})=>record);
  const ownerTabs=['아내','남편','공동'].map(p=>'<button data-asset-person="'+p+'" aria-pressed="'+(owner===p)+'">'+esc(personLabel(p))+'</button>').join('');
@@ -315,14 +316,13 @@ function assetsPanel(rs){
   const linked=paymentAsset(item)?allExpenses.filter(({ids})=>ids.includes(item.id)).map(({record})=>record):[];
   const balanceLabel={card:'미결제액',investment:'평가금액'}[item.kind]??(isDebt(item.kind)?'갚을 금액':'잔액');
   return '<article class="asset-card"><div class="section-head"><div><h3>'+esc(item.name)+'</h3>'+
-   (item.kind==='check'||item.virtual?'':item.id===bank?.id?'<p class="muted">가계부 기준 잔액 '+won(balance)+' · '+esc(asOf)+' 기준</p>':'<p class="muted">'+balanceLabel+' '+won(item.amount)+' · '+esc(item.date)+' 기준</p>')+
+   (item.kind==='check'||item.virtual?'':bankBalances.has(item.id)?'<p class="muted">가계부 기준 잔액 '+won(bankBalances.get(item.id))+' · '+esc(asOf)+' 기준</p>':'<p class="muted">'+balanceLabel+' '+won(item.amount)+' · '+esc(item.date)+' 기준</p>')+
    '</div>'+(item.virtual?'':'<button data-asset="'+esc(item.id)+'">수정</button>')+'</div>'+
    (paymentAsset(item)?'<button class="asset-spend" data-asset-detail="'+esc(item.id)+'" aria-expanded="'+(assetDetail===item.id)+'">기간 사용액 <strong>'+won(sum(linked,'expense'))+'</strong> · '+linked.length+'건</button>':'')+
    (assetDetail===item.id?assetTransactions(linked,'이 기간에 연결된 지출이 없어요.'):'')+'</article>';
  }).join('');
  return '<section class="panel"><h2>자산</h2><div class="asset-tabs" aria-label="자산 소유자">'+ownerTabs+'</div>'+summary+
-  '<p class="note muted">'+(opening?esc(opening.name)+' 입력 잔액 <strong>'+won(opening.amount)+'</strong> ('+esc(opening.date)+' 기준) · 이후 통장 수입 − 지출 ':esc(assetStart)+'부터 누적 수입 − 지출 ')+
-  '<strong>'+won(cashFlow)+'</strong> · 저축·주식·기타 자산 <strong>'+won(holdings)+'</strong></p>'+
+  '<p class="note muted">통장·현금 시작 금액 <strong>'+won(opening)+'</strong> · 전체 기록 수입 − 지출 <strong>'+won(cashFlow)+'</strong> · 저축·주식·기타 자산 <strong>'+won(holdings)+'</strong></p>'+
   '<p class="note muted">이체는 수입·지출 집계에서, 주택자금대출은 총부채와 순자산 계산에서 제외해요.</p></section>'+
   '<section class="panel"><div class="section-head"><h2>자산별 사용 내역</h2><button class="primary" data-asset-add>＋ 추가</button></div>'+
   '<p class="note muted">집계 기간 '+esc($('#period').textContent)+'</p><div class="asset-tabs" aria-label="자산 종류">'+kindTabs+'</div>'+
@@ -354,8 +354,10 @@ function updateAssetAmountLabel(){
  const check=kind.value==='check';
  amount.closest('label').hidden=date.closest('label').hidden=check;
  amount.required=date.required=!check;
+ $('#asset-date-label').textContent=kind.value==='bank'||kind.value==='cash'?'시작 금액 등록일':'잔액 기준일';
  memo.maxLength=check?493:kind.value==='mortgage'?491:500;
- $('#asset-amount-label').textContent={card:'미결제액',investment:'현재 평가금액'}[kind.value]??(isDebt(kind.value)?'갚을 금액':'현재 잔액');
+ $('#asset-amount-label').textContent={bank:'시작 금액',cash:'시작 금액',card:'미결제액',investment:'현재 평가금액'}[kind.value]??(isDebt(kind.value)?'갚을 금액':'현재 잔액');
+ $('#asset-opening-note').hidden=kind.value!=='bank'&&kind.value!=='cash';
 }
 $('#asset-form').addEventListener('change',event=>{
  if(event.target.name==='kind')updateAssetAmountLabel();

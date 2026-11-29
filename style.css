@@ -51,6 +51,7 @@
 [data-tab="assets"] .tab-character {background-position:-93.6px -16.4px}
 .period[hidden] {display:none}
 .asset-tabs {display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.asset-summary .metric strong {white-space:normal;overflow-wrap:anywhere}
 .asset-tabs button,.asset-card .section-head button {border-color:var(--line);padding:.45rem .65rem}
 .asset-tabs button[aria-pressed="true"] {background:var(--soft);color:#52327e;font-weight:800}
 .asset-card {border:1px solid var(--line);background:white;border-radius:14px;padding:12px;margin-top:8px}
