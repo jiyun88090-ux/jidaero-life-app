@@ -323,8 +323,7 @@ function assetsPanel(rs){
    (assetDetail===item.id?assetTransactions(linked,'이 기간에 연결된 지출이 없어요.'):'')+'</article>';
  }).join('');
  return '<section class="panel"><h2>자산</h2><div class="asset-tabs" aria-label="자산 소유자">'+ownerTabs+'</div>'+summary+
-  '<p class="note muted">통장·현금 시작 금액 <strong>'+won(opening)+'</strong> · 전체 기록 수입 − 지출 <strong>'+won(cashFlow)+'</strong> · 저축·주식·기타 자산 <strong>'+won(holdings)+'</strong></p>'+
-  '<p class="note muted">이체는 수입·지출 집계에서, 주택자금대출은 총부채와 순자산 계산에서 제외해요.</p></section>'+
+  '<p class="note muted">통장·현금 시작 금액 <strong>'+won(opening)+'</strong> · 전체 기록 수입 − 지출 <strong>'+won(cashFlow)+'</strong> · 저축·주식·기타 자산 <strong>'+won(holdings)+'</strong></p></section>'+
   '<section class="panel"><div class="section-head"><h2>자산별 사용 내역</h2><button class="primary" data-asset-add>＋ 추가</button></div>'+
   '<p class="note muted">집계 기간 '+esc($('#period').textContent)+'</p><div class="asset-tabs" aria-label="자산 종류">'+kindTabs+'</div>'+
   (cards||'<p class="muted asset-empty">등록한 '+assetKinds[assetKind]+' 항목이 없어요.</p>')+
