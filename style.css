@@ -50,8 +50,16 @@
 #nav {grid-template-columns:repeat(5,minmax(0,1fr))}
 [data-tab="assets"] .tab-character {background-position:-93.6px -16.4px}
 .period[hidden] {display:none}
-.asset-group {margin-top:16px}
-.asset-group h3 {margin:0 0 4px;font-size:1rem}
+.asset-tabs {display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.asset-tabs button,.asset-card .section-head button {border-color:var(--line);padding:.45rem .65rem}
+.asset-tabs button[aria-pressed="true"] {background:var(--soft);color:#52327e;font-weight:800}
+.asset-card {border:1px solid var(--line);background:white;border-radius:14px;padding:12px;margin-top:8px}
+.asset-card h3 {margin:0 0 4px;font-size:1rem;overflow-wrap:anywhere}
+.asset-card p {font-size:.88rem}
+.asset-spend {margin-top:8px;width:100%;text-align:left;background:var(--soft)}
+.asset-unlinked {margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+.asset-unlinked summary {cursor:pointer;font-weight:700;padding:8px 0}
+#asset-form label[hidden] {display:none}
 .asset-empty {padding:8px 0}
 #asset-error {color:#a92f4d;margin-top:8px}
 @media(max-width:480px) {#nav button {flex-direction:column;gap:0;font-size:.875rem}}

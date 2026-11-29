@@ -2,6 +2,7 @@ import {firebaseConfig} from './firebase-config.js';
 
 const sdk = 'https://www.gstatic.com/firebasejs/12.5.0/';
 const changed = (before, after) => JSON.stringify(before) !== JSON.stringify(after);
+const debitCardPrefix = '[체크카드]\n';
 
 export async function connectLedger({showLedger, hideLedger}) {
   const login = document.querySelector('#google-login');
@@ -106,7 +107,12 @@ export async function connectLedger({showLedger, hideLedger}) {
       currentBudgets = Object.fromEntries(docs.map(doc => [doc.id, doc.data().values]));
     }));
     cleanup.push(listen(assets, docs => {
-      currentAssets = docs.map(doc => doc.data());
+      currentAssets = docs.map(doc => {
+        const item=doc.data();
+        return item.kind==='other'&&item.amount===0&&item.memo?.startsWith(debitCardPrefix)
+          ? {...item,kind:'check',memo:item.memo.slice(debitCardPrefix.length)}
+          : item;
+      });
     }, () => {currentAssets=null;}));
     cleanup.push(listen(personalBudgets, docs => {
       currentPersonalBudgets = Object.fromEntries(docs.map(doc => [doc.id,doc.data()]));
@@ -120,7 +126,9 @@ export async function connectLedger({showLedger, hideLedger}) {
     },
     async saveAsset(item) {
       if (!writable) throw new Error('sign-in required');
-      await store.setDoc(store.doc(assets,item.id),item);
+      // Store debit cards within the existing asset schema.
+      const stored=item.kind==='check'?{...item,kind:'other',memo:debitCardPrefix+item.memo}:item;
+      await store.setDoc(store.doc(assets,item.id),stored);
     },
     async deleteAsset(id) {
       if (!writable) throw new Error('sign-in required');

@@ -220,25 +220,50 @@ function stats(rs){
  }).join('')+'</section>';
 }
 const assetKinds = {
- bank:'통장',cash:'현금',deposit:'적금·예금',investment:'투자',other:'기타 자산',
- card:'카드 미결제',loan:'대출',debt:'기타 부채'
+ bank:'통장',check:'체크카드',card:'신용카드',deposit:'저축',investment:'주식',
+ cash:'현금',other:'기타 자산',loan:'대출',debt:'기타 부채'
 };
 const isDebt = kind => ['card','loan','debt'].includes(kind);
+const paymentAsset = item => ['bank','check','card','cash'].includes(item.kind);
 let editingAsset = null;
-function assetsPanel(){
- const items=state.assets;
+let assetPerson = null;
+let assetKind = 'bank';
+let assetDetail = '';
+function assetsPanel(rs){
+ const owner=assetPerson??state.defaultPerson??'아내';
+ const items=state.assets?.filter(item=>item.person===owner);
  if(!items)return '<section class="panel"><h2>자산</h2><p class="empty">자산을 불러오지 못했어요. 페이지를 새로고침해 주세요.</p></section>';
  const balances=items.reduce((totals,item)=>{
+  if(item.kind==='check')return totals;
   totals[isDebt(item.kind)?1:0]+=item.amount;
   return totals;
  },[0,0]);
  const totals=[['총자산',balances[0]],['총부채',balances[1]],['순자산',balances[0]-balances[1]]];
  const summary='<div class="summary">'+totals.map(([title,value])=>'<div class="metric"><span>'+title+'</span><strong>'+won(value)+'</strong></div>').join('')+'</div>';
- const groups=[[false,'보유 자산'],[true,'갚을 금액']].map(([debt,title])=>{
-  const list=items.filter(item=>isDebt(item.kind)===debt).sort((a,b)=>a.name.localeCompare(b.name,'ko'));
-  return '<div class="asset-group"><h3>'+title+'</h3>'+(list.map(item=>'<button class="row" data-asset="'+esc(item.id)+'"><span class="tx"><strong>'+esc(item.name)+'</strong><small>'+esc(assetKinds[item.kind])+' · '+esc(personLabel(item.person))+' · '+esc(item.date)+' 기준</small></span><strong class="amount '+(debt?'expense':'income')+'">'+won(item.amount)+'</strong></button>').join('')||'<p class="muted asset-empty">등록한 항목이 없어요.</p>')+'</div>';
+ const allExpenses=rs.filter(r=>r.type==='expense');
+ const expenses=allExpenses.filter(r=>r.person===owner);
+ const unlinked=expenses.filter(r=>!state.assets.some(item=>paymentAsset(item)&&item.id===r.assetId));
+ const ownerTabs=['아내','남편','공동'].map(p=>'<button data-asset-person="'+p+'" aria-pressed="'+(owner===p)+'">'+esc(personLabel(p))+'</button>').join('');
+ const kindTabs=Object.entries(assetKinds).map(([kind,label])=>'<button data-asset-kind="'+kind+'" aria-pressed="'+(assetKind===kind)+'">'+label+'</button>').join('');
+ const list=items.filter(item=>item.kind===assetKind).sort((a,b)=>a.name.localeCompare(b.name,'ko'));
+ const cards=list.map(item=>{
+  const linked=paymentAsset(item)?allExpenses.filter(r=>r.assetId===item.id):[];
+  const balanceLabel={card:'미결제액',investment:'평가금액'}[item.kind]??(isDebt(item.kind)?'갚을 금액':'잔액');
+  return '<article class="asset-card"><div class="section-head"><div><h3>'+esc(item.name)+'</h3>'+
+   (item.kind==='check'?'':'<p class="muted">'+balanceLabel+' '+won(item.amount)+' · '+esc(item.date)+' 기준</p>')+
+   '</div><button data-asset="'+esc(item.id)+'">수정</button></div>'+
+   (paymentAsset(item)?'<button class="asset-spend" data-asset-detail="'+esc(item.id)+'" aria-expanded="'+(assetDetail===item.id)+'">기간 사용액 <strong>'+won(sum(linked,'expense'))+'</strong> · '+linked.length+'건</button>':'')+
+   (assetDetail===item.id?assetTransactions(linked,'이 기간에 연결된 지출이 없어요.'):'')+'</article>';
  }).join('');
- return summary+'<section class="panel"><div class="section-head"><h2>자산과 부채</h2><button class="primary" data-asset-add>＋ 추가</button></div><p class="note muted">현재 잔액이나 미결제액을 직접 입력해 관리해요.</p>'+groups+'</section>';
+ return '<section class="panel"><h2>자산</h2><div class="asset-tabs" aria-label="자산 소유자">'+ownerTabs+'</div>'+summary+
+  '<p class="note muted">잔액·미결제액·주식 평가금액은 직접 입력해요. 체크카드는 연결된 통장 잔액과 중복되지 않도록 사용액만 표시해요.</p></section>'+
+  '<section class="panel"><div class="section-head"><h2>자산별 사용 내역</h2><button class="primary" data-asset-add>＋ 추가</button></div>'+
+  '<p class="note muted">집계 기간 '+esc($('#period').textContent)+'</p><div class="asset-tabs" aria-label="자산 종류">'+kindTabs+'</div>'+
+  (cards||'<p class="muted asset-empty">등록한 '+assetKinds[assetKind]+' 항목이 없어요.</p>')+
+  (unlinked.length?'<details class="asset-unlinked"><summary>자산 미지정 지출 '+unlinked.length+'건 · '+won(sum(unlinked,'expense'))+'</summary><p class="note muted">거래를 눌러 계좌·결제수단을 지정할 수 있어요.</p>'+assetTransactions(unlinked,'')+'</details>':'')+'</section>';
+}
+function assetTransactions(records, empty){
+ return records.map(r=>'<button class="row" data-id="'+esc(r.id)+'"><span class="tx"><strong>'+esc(r.title)+'</strong><small>'+esc(r.date)+' · '+esc(personLabel(r.person))+' · '+esc(r.account)+'</small></span><strong class="amount expense">'+won(r.amount)+'</strong></button>').join('')||'<p class="note muted">'+empty+'</p>';
 }
 function openAsset(item){
  const form=$('#asset-form');
@@ -246,17 +271,22 @@ function openAsset(item){
  $('#asset-title').textContent=item?'자산 수정':'자산 추가';
  $('#asset-error').textContent='';
  $('#asset-remove').hidden=!item;
- form.elements.kind.value=item?.kind??'bank';
+ form.elements.kind.value=item?.kind??assetKind;
  form.elements.name.value=item?.name??'';
  form.elements.amount.value=formatAmount(String(item?.amount??''));
- form.elements.person.innerHTML=personOptions(['공동','아내','남편'],item?.person??'공동');
+ form.elements.person.innerHTML=personOptions(['아내','남편','공동'],item?.person??assetPerson??state.defaultPerson??'아내');
  form.elements.date.value=item?.date??today;
  form.elements.memo.value=item?.memo??'';
  updateAssetAmountLabel();
  $('#asset-dialog').showModal();
 }
 function updateAssetAmountLabel(){
- $('#asset-amount-label').textContent=isDebt($('#asset-form').elements.kind.value)?'갚을 금액':'현재 잔액';
+ const {kind,amount,date,memo}=$('#asset-form').elements;
+ const check=kind.value==='check';
+ amount.closest('label').hidden=date.closest('label').hidden=check;
+ amount.required=date.required=!check;
+ memo.maxLength=check?493:500;
+ $('#asset-amount-label').textContent={card:'미결제액',investment:'현재 평가금액'}[kind.value]??(isDebt(kind.value)?'갚을 금액':'현재 잔액');
 }
 $('#asset-form').addEventListener('change',event=>{
  if(event.target.name==='kind')updateAssetAmountLabel();
@@ -272,11 +302,15 @@ $('#asset-form').addEventListener('submit',async event=>{
  event.preventDefault();
  const form=event.currentTarget, data=new FormData(form);
  const submit=form.querySelector('[type=submit]');
- const raw=String(data.get('amount')).replace(/[,\s]/g,'');
+ const raw=data.get('kind')==='check'?'0':String(data.get('amount')).replace(/[,\s]/g,'');
  const amount=Number(raw);
  const name=String(data.get('name')).trim();
  const error=$('#asset-error');
  error.textContent='';
+ if(String(data.get('memo')).trim().length>form.elements.memo.maxLength){
+  error.textContent='메모를 '+form.elements.memo.maxLength+'자 이하로 줄여 주세요.';
+  return;
+ }
  if(!name||!/^\d+$/.test(raw)||!Number.isSafeInteger(amount)||amount>999999999999){
   error.textContent='이름과 잔액을 확인해 주세요. 금액은 0원부터 입력할 수 있어요.';
   return;
@@ -286,7 +320,10 @@ $('#asset-form').addEventListener('submit',async event=>{
  submit.disabled=true;
  try{
   await sharedLedger.saveAsset(item);
+  assetPerson=item.person;
+  assetKind=item.kind;
   $('#asset-dialog').close();
+  render();
   notify('저장했어요.');
  }catch{
   error.textContent='자산을 저장하지 못했어요. 다시 시도해 주세요.';
@@ -311,7 +348,7 @@ function render(){
  document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-current',String(b.dataset.tab===tab)));
  const rs=rows();
  $('#period-bar').hidden=tab==='assets';
- if(tab==='assets'){$('#content').innerHTML=assetsPanel();return;}
+ if(tab==='assets'){$('#content').innerHTML=assetsPanel(rs);return;}
  if(tab==='budget'){$('#content').innerHTML=budget(rs)+fixedPanel();return;}
  if(tab==='stats'){$('#content').innerHTML=personalStats(rs)+summary(rs)+stats(rs);return;}
  if(tab==='memories'){
@@ -328,6 +365,15 @@ function ledgerResults(filtered){
  return list(filtered);
 }
 function options(items,value){return items.map(item=>'<option'+(item===value?' selected':'')+'>'+esc(item)+'</option>').join('');}
+function updatePaymentOptions(account='카드', assetId=''){
+ const {person,payment}=document.querySelector('#form').elements;
+ const assets=(state.assets??[]).filter(item=>paymentAsset(item)&&(item.person===person.value||item.person==='공동'));
+ const selected=assets.some(item=>item.id===assetId);
+ const methods=selected||paymentMethods.includes(account)?paymentMethods:[...paymentMethods,account];
+ payment.innerHTML=methods.map(method=>'<option value="'+esc('method:'+method)+'">'+esc(method||'미지정')+'</option>').join('')+
+  (assets.length?'<optgroup label="등록한 자산">'+assets.map(item=>'<option value="'+esc('asset:'+item.id)+'">'+esc(item.name+' · '+assetKinds[item.kind]+(item.person==='공동'?' · 공동':''))+'</option>').join('')+'</optgroup>':'');
+ payment.value=selected?'asset:'+assetId:'method:'+account;
+}
 function updateRecordCategory(){
  const {type,category}=document.querySelector('#form').elements;
  category.innerHTML=options(categoriesFor(type.value),categoryFor(type.value,category.value));
@@ -335,14 +381,11 @@ function updateRecordCategory(){
 }
 function openRecord(r, draft=false){
  const type=r?.type??'expense';
- const account = r?.account ?? (r ? '' : '카드');
- const accountOptions = paymentMethods.includes(account)
-  ? paymentMethods
-  : [...paymentMethods, account];
  budgetMode=false;editing=draft?null:r?.id??null;photo=r?.photo??null;
  $('#form-title').textContent=editing?'기록 상세':'새 기록';$('#remove').hidden=!editing;$('#error').textContent='';
- $('#fields').innerHTML='<div class="field-grid"><label>유형<select name="type">'+Object.entries(types).map(([k,v])=>'<option value="'+k+'"'+(k===r?.type?' selected':'')+'>'+v+'</option>').join('')+'</select></label><label>금액<input name="amount" type="text" inputmode="numeric" required value="'+formatAmount(String(r?.amount??''))+'"></label><label class="full">거래 이름<input name="title" required maxlength="80" value="'+esc(r?.title)+'"></label><label>날짜<input name="date" type="date" required value="'+esc(r?.date??(key()===iso(anchor).slice(0,7)?today:iso(cursor)))+'"></label><label>항목<select name="category">'+options(categoriesFor(type),categoryFor(type,r?.category))+'</select></label><label>결제한 사람<select name="person">'+personOptions(['아내','남편'],r?.person??state?.defaultPerson)+'</select></label><label>계좌·결제수단<select name="account">'+options(accountOptions,account)+'</select></label><label class="full">메모<textarea name="memo" maxlength="500">'+esc(r?.memo)+'</textarea></label><label class="full">사진 첨부<input name="photo" type="file" accept="image/*"></label><div class="full" id="photo-preview">'+(r?img(r,'preview-photo'):'')+'</div><label class="full" id="repeat-field"><span><input style="width:auto;min-height:0" name="repeat" type="checkbox" '+(r?.repeat?'checked':'')+'> 매월 반복 표시</span><small>다음 기간의 고정 수입·지출 예상에 포함돼요.</small></label></div>'+(r?.source?'<p class="note muted">'+esc(r.source)+'</p>':'');
+ $('#fields').innerHTML='<div class="field-grid"><label>유형<select name="type">'+Object.entries(types).map(([k,v])=>'<option value="'+k+'"'+(k===r?.type?' selected':'')+'>'+v+'</option>').join('')+'</select></label><label>금액<input name="amount" type="text" inputmode="numeric" required value="'+formatAmount(String(r?.amount??''))+'"></label><label class="full">거래 이름<input name="title" required maxlength="80" value="'+esc(r?.title)+'"></label><label>날짜<input name="date" type="date" required value="'+esc(r?.date??(key()===iso(anchor).slice(0,7)?today:iso(cursor)))+'"></label><label>항목<select name="category">'+options(categoriesFor(type),categoryFor(type,r?.category))+'</select></label><label>결제한 사람<select name="person">'+personOptions(['아내','남편'],r?.person??state?.defaultPerson)+'</select></label><label>계좌·결제수단<select name="payment"></select></label><label class="full">메모<textarea name="memo" maxlength="500">'+esc(r?.memo)+'</textarea></label><label class="full">사진 첨부<input name="photo" type="file" accept="image/*"></label><div class="full" id="photo-preview">'+(r?img(r,'preview-photo'):'')+'</div><label class="full" id="repeat-field"><span><input style="width:auto;min-height:0" name="repeat" type="checkbox" '+(r?.repeat?'checked':'')+'> 매월 반복 표시</span><small>다음 기간의 고정 수입·지출 예상에 포함돼요.</small></label></div>'+(r?.source?'<p class="note muted">'+esc(r.source)+'</p>':'');
  updateRecordCategory();
+ updatePaymentOptions(r?.account??'카드',r?.assetId);
  $('#dialog').showModal();
 }
 function openBudget(){
@@ -369,6 +412,11 @@ async function compress(file){
 }
 $('#form').addEventListener('change',event=>{
  if(event.target.name==='type')updateRecordCategory();
+ if(event.target.name==='person'){
+  const payment=event.currentTarget.elements.payment.value;
+  if(payment.startsWith('asset:'))updatePaymentOptions('카드',payment.slice(6));
+  else updatePaymentOptions(payment.slice(7));
+ }
 });
 $('#form').addEventListener('input',event=>{
  if(event.target.name==='amount'&&!event.isComposing)formatAmountInput(event.target);
@@ -406,7 +454,10 @@ $('#form').addEventListener('submit',async e=>{
    }
    const previous=state.records.find(r=>r.id===editing), file=data.get('photo');
    if(file?.size){try{photo=await compress(file);}catch{throw new Error('이 사진을 읽을 수 없어요. JPG나 PNG 사진으로 다시 시도해 주세요.');}}
-   const record={...Object.fromEntries(['type','title','date','category','person','account','memo'].map(k=>[k,String(data.get(k)).trim()])),id:editing??(globalThis.crypto?.randomUUID?.()??String(Date.now())),amount,photo,sample:!photo&&!!previous?.sample,source:previous?.source??'',repeat:data.has('repeat'),repeatStopped:!data.has('repeat')&&!!(previous?.repeat||previous?.repeatStopped)};
+   const payment=String(data.get('payment'));
+   const asset=(state.assets??[]).find(item=>'asset:'+item.id===payment&&paymentAsset(item)&&(item.person===data.get('person')||item.person==='공동'));
+   if(payment.startsWith('asset:')&&!asset)throw Error('계좌·결제수단을 다시 선택해 주세요.');
+   const record={account:asset?.name??payment.slice(7),assetId:asset?.id??'',...Object.fromEntries(['type','title','date','category','person','memo'].map(k=>[k,String(data.get(k)).trim()])),id:editing??(globalThis.crypto?.randomUUID?.()??String(Date.now())),amount,photo,sample:!photo&&!!previous?.sample,source:previous?.source??'',repeat:data.has('repeat'),repeatStopped:!data.has('repeat')&&!!(previous?.repeat||previous?.repeatStopped)};
    record.category=categoryFor(record.type,record.category);
    record.repeat=supportsRepeat(record.type)&&record.repeat;
    if(!record.title)throw new Error('거래 이름을 입력해 주세요.');
@@ -427,6 +478,9 @@ $('#nav').onclick=e=>{const b=e.target.closest('[data-tab]');if(b&&state){tab=b.
 for(const [id,delta] of [['prev',-1],['next',1]])$('#'+id).onclick=()=>{if(state){cursor=periodStart(cursor.getUTCFullYear(),cursor.getUTCMonth()+delta);selectedDay='';render();}};
 $('#content').onclick=e=>{
  const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.assetPerson){assetPerson=b.dataset.assetPerson;assetDetail='';render();return;}
+ if(b.dataset.assetKind){assetKind=b.dataset.assetKind;assetDetail='';render();return;}
+ if(b.dataset.assetDetail){assetDetail=assetDetail===b.dataset.assetDetail?'':b.dataset.assetDetail;render();return;}
  if('assetAdd' in b.dataset){openAsset();return;}
  if(b.dataset.asset){const item=state.assets?.find(asset=>asset.id===b.dataset.asset);if(item)openAsset(item);return;}
  if(b.dataset.recordDate){openRecord({date:b.dataset.recordDate},true);return;}
@@ -440,8 +494,8 @@ $('#content').onclick=e=>{
  if(b.dataset.fixed){
   const item=fixedForecast().find(({record})=>record.id===b.dataset.fixed);
   if(item){
-   const {type,title,category,person,account,amount}=item.record;
-   openRecord({type,title,category,person,account,amount,date:item.date,repeat:true},true);
+   const {type,title,category,person,account,assetId,amount}=item.record;
+   openRecord({type,title,category,person,account,assetId,amount,date:item.date,repeat:true},true);
   }
  }
  if(b.dataset.view){view=b.dataset.view;selectedDay='';render();}
@@ -455,7 +509,7 @@ $('#content').oninput=e=>{
 };
 $('#content').onchange=e=>{if(e.target.id==='person'){person=e.target.value;render();}};
 async function startSharedLedger(){
- const {connectLedger}=await import('./shared-ledger.js?v=personal-stats');
+ const {connectLedger}=await import('./shared-ledger.js?v=asset-wallets');
  sharedLedger=await connectLedger({
   showLedger(data){
    state=data;
