@@ -225,21 +225,29 @@ const assetKinds = {
 };
 const isDebt = kind => ['card','loan','debt','mortgage'].includes(kind);
 const paymentAsset = item => ['bank','check','card','cash'].includes(item.kind);
-function jiyunBank(assets){
- const matches=assets.filter(item=>item.kind==='bank'&&item.person==='아내'&&item.name.trim()==='지윤 통장');
- return matches.length===1?matches[0]:null;
+function debitBank(person, assets){
+ const banks=assets.filter(item=>item.kind==='bank'&&item.person===person);
+ const name=person==='남편'?'대희 통장':'지윤 통장';
+ const named=banks.filter(item=>item.name.trim()===name);
+ return named.length===1?named[0]:banks.length===1?banks[0]:null;
 }
-function daeheeDebitCard(assets){
- const cards=assets.filter(item=>item.kind==='check'&&item.person==='남편');
- const named=cards.filter(item=>item.name.trim()==='대희 체크카드');
+function debitCard(person, assets){
+ const cards=assets.filter(item=>item.kind==='check'&&item.person===person);
+ const name=person==='남편'?'대희 체크카드':'지윤 체크카드';
+ const named=cards.filter(item=>item.name.trim()===name);
  return named.length===1?named[0]:cards.length===1?cards[0]:null;
 }
 function debitPaymentAsset(person, assets){
- if(person!=='남편')return jiyunBank(assets);
- const card=daeheeDebitCard(assets);
- if(card||assets.some(item=>item.kind==='check'&&item.person==='남편'))return card;
- const banks=assets.filter(item=>item.kind==='bank'&&item.person==='남편'&&item.name.trim()==='대희 통장');
- return banks.length===1?banks[0]:null;
+ const bank=debitBank(person,assets), card=debitCard(person,assets);
+ return person==='남편'?card??bank:bank??card;
+}
+function expenseAssets(record, assets){
+ const linked=assets.find(item=>item.id===record.assetId&&paymentAsset(item));
+ if((record.account!=='체크카드'&&linked?.kind!=='check')||!['아내','남편'].includes(record.person))return linked?[linked.id]:[];
+ const own=linked?.person===record.person?linked:null;
+ const bank=own?.kind==='bank'?own:debitBank(record.person,assets);
+ const card=own?.kind==='check'?own:debitCard(record.person,assets);
+ return [bank?.id??'debit-bank:'+record.person,card?.id??'debit-card:'+record.person];
 }
 const paymentLabels={bank:'통장',check:'체크카드',card:'신용카드',cash:'현금'};
 function paymentValue(record, assets){
@@ -276,23 +284,26 @@ function assetsPanel(rs){
  },[0,0]);
  const totals=[['총자산',balances[0]],['총부채',balances[1]],['순자산',balances[0]-balances[1]]];
  const summary='<div class="summary">'+totals.map(([title,value])=>'<div class="metric"><span>'+title+'</span><strong>'+won(value)+'</strong></div>').join('')+'</div>';
- const allExpenses=rs.filter(r=>r.type==='expense');
- const expenses=allExpenses.filter(r=>r.person===owner);
- const unlinked=expenses.filter(r=>!state.assets.some(item=>paymentAsset(item)&&item.id===r.assetId));
+ const allExpenses=rs.filter(r=>r.type==='expense').map(record=>({record,ids:expenseAssets(record,state.assets)}));
+ const unlinked=allExpenses.filter(({record,ids})=>record.person===owner&&!ids.length).map(({record})=>record);
  const ownerTabs=['아내','남편','공동'].map(p=>'<button data-asset-person="'+p+'" aria-pressed="'+(owner===p)+'">'+esc(personLabel(p))+'</button>').join('');
  const kindTabs=Object.entries(assetKinds).map(([kind,label])=>'<button data-asset-kind="'+kind+'" aria-pressed="'+(assetKind===kind)+'">'+label+'</button>').join('');
  const list=items.filter(item=>item.kind===assetKind).sort((a,b)=>a.name.localeCompare(b.name,'ko'));
+ const fallbackId=(assetKind==='bank'?'debit-bank:':'debit-card:')+owner;
+ if(['bank','check'].includes(assetKind)&&allExpenses.some(({ids})=>ids.includes(fallbackId))){
+  list.push({id:fallbackId,kind:assetKind,virtual:true,name:assetKind==='bank'?'연결 통장 미지정':personLabel(owner)+' 체크카드 사용 내역'});
+ }
  const cards=list.map(item=>{
-  const linked=paymentAsset(item)?allExpenses.filter(r=>r.assetId===item.id):[];
+  const linked=paymentAsset(item)?allExpenses.filter(({ids})=>ids.includes(item.id)).map(({record})=>record):[];
   const balanceLabel={card:'미결제액',investment:'평가금액'}[item.kind]??(isDebt(item.kind)?'갚을 금액':'잔액');
   return '<article class="asset-card"><div class="section-head"><div><h3>'+esc(item.name)+'</h3>'+
-   (item.kind==='check'?'':'<p class="muted">'+balanceLabel+' '+won(item.amount)+' · '+esc(item.date)+' 기준</p>')+
-   '</div><button data-asset="'+esc(item.id)+'">수정</button></div>'+
+   (item.kind==='check'||item.virtual?'':'<p class="muted">'+balanceLabel+' '+won(item.amount)+' · '+esc(item.date)+' 기준</p>')+
+   '</div>'+(item.virtual?'':'<button data-asset="'+esc(item.id)+'">수정</button>')+'</div>'+
    (paymentAsset(item)?'<button class="asset-spend" data-asset-detail="'+esc(item.id)+'" aria-expanded="'+(assetDetail===item.id)+'">기간 사용액 <strong>'+won(sum(linked,'expense'))+'</strong> · '+linked.length+'건</button>':'')+
    (assetDetail===item.id?assetTransactions(linked,'이 기간에 연결된 지출이 없어요.'):'')+'</article>';
  }).join('');
  return '<section class="panel"><h2>자산</h2><div class="asset-tabs" aria-label="자산 소유자">'+ownerTabs+'</div>'+summary+
-  '<p class="note muted">잔액·미결제액·주식 평가금액은 직접 입력해요. 체크카드는 연결된 통장 잔액과 중복되지 않도록 사용액만 표시해요.</p></section>'+
+  '<p class="note muted">잔액·미결제액·주식 평가금액은 직접 입력해요. 체크카드 지출은 통장과 체크카드에서 모두 볼 수 있고, 전체 지출에는 한 번만 반영돼요.</p></section>'+
   '<section class="panel"><div class="section-head"><h2>자산별 사용 내역</h2><button class="primary" data-asset-add>＋ 추가</button></div>'+
   '<p class="note muted">집계 기간 '+esc($('#period').textContent)+'</p><div class="asset-tabs" aria-label="자산 종류">'+kindTabs+'</div>'+
   (cards||'<p class="muted asset-empty">등록한 '+assetKinds[assetKind]+' 항목이 없어요.</p>')+
