@@ -229,6 +229,11 @@ function jiyunBank(assets){
  const matches=assets.filter(item=>item.kind==='bank'&&item.person==='아내'&&item.name.trim()==='지윤 통장');
  return matches.length===1?matches[0]:null;
 }
+function daeheeDebitCard(assets){
+ const cards=assets.filter(item=>item.kind==='check'&&item.person==='남편');
+ const named=cards.filter(item=>item.name.trim()==='대희 체크카드');
+ return named.length===1?named[0]:cards.length===1?cards[0]:null;
+}
 const paymentLabels={bank:'통장',check:'체크카드',card:'신용카드',cash:'현금'};
 function paymentValue(record, assets){
  if(paymentMethods.includes(record?.account))return record.account;
@@ -237,9 +242,12 @@ function paymentValue(record, assets){
 let paymentOrigin;
 function recordPayment(payment, person, assets, original){
  if(payment==='체크카드'){
-  const bank=jiyunBank(assets);
-  if(!bank)throw Error('자산 탭에서 지윤 소유의 통장을 ‘지윤 통장’이라는 이름으로 하나 등록해 주세요.');
-  return {account:'체크카드',assetId:bank.id};
+  const isDaehee=person==='남편';
+  const asset=isDaehee?daeheeDebitCard(assets):jiyunBank(assets);
+  if(!asset)throw Error(isDaehee
+   ? '자산 탭에서 대희 소유의 체크카드를 등록해 주세요. 여러 장이면 사용할 카드에 ‘대희 체크카드’라는 이름을 지정해 주세요.'
+   : '자산 탭에서 지윤 소유의 통장을 ‘지윤 통장’이라는 이름으로 하나 등록해 주세요.');
+  return {account:'체크카드',assetId:asset.id};
  }
  if(original&&payment===paymentValue(original,assets)&&(!original.assetId||original.person===person)){
   return {account:original.account??'',assetId:original.assetId??''};
@@ -394,7 +402,8 @@ function updatePaymentHint(){
  const isCheck=form.elements.payment.value==='체크카드';
  const legacy=!form.elements.payment.value&&paymentOrigin?.account;
  hint.hidden=!isCheck&&!legacy;
- hint.textContent=isCheck?'지윤 통장에 자동으로 연결돼요.':legacy?'기존 결제수단: '+legacy:'';
+ const target=form.elements.person.value==='남편'?'대희 체크카드':'지윤 통장';
+ hint.textContent=isCheck?target+'에 자동으로 연결돼요.':legacy?'기존 결제수단: '+legacy:'';
 }
 function updateRecordCategory(){
  const {type,category}=document.querySelector('#form').elements;
@@ -439,7 +448,7 @@ async function compress(file){
 }
 $('#form').addEventListener('change',event=>{
  if(event.target.name==='type')updateRecordCategory();
- if(event.target.name==='payment')updatePaymentHint();
+ if(event.target.name==='payment'||event.target.name==='person')updatePaymentHint();
 });
 $('#form').addEventListener('input',event=>{
  if(event.target.name==='amount'&&!event.isComposing)formatAmountInput(event.target);
