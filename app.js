@@ -40,16 +40,47 @@ function formatAmountInput(input){
 const dates = (date=new Date())=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(date);
 const makeDate = (y,m,d)=>new Date(Date.UTC(y,m,d));
 const iso = d=>d.toISOString().slice(0,10);
+// Korean calendar notices for the period years supported by this release.
+const payrollHolidays = new Set([
+ '2025-01-27','2025-01-28','2025-01-29','2025-01-30','2025-03-03','2025-05-06','2025-06-03','2025-10-05','2025-10-06','2025-10-07','2025-10-08',
+ '2026-02-16','2026-02-17','2026-02-18','2026-03-02','2026-06-03','2026-05-24','2026-05-25','2026-08-17','2026-09-24','2026-09-25','2026-09-26','2026-10-05',
+ '2027-02-06','2027-02-07','2027-02-08','2027-02-09','2027-05-03','2027-05-13','2027-07-19','2027-08-16','2027-09-14','2027-09-15','2027-09-16','2027-10-04','2027-10-11','2027-12-27',
+ '2028-01-26','2028-01-27','2028-01-28','2028-04-12','2028-05-02','2028-10-02','2028-10-03','2028-10-04','2028-10-05'
+]);
+const fixedHolidays = new Set(['01-01','03-01','05-05','06-06','08-15','10-03','10-09','12-25']);
+const weekdays = ['일','월','화','수','목','금','토'];
+function periodStart(year,month){
+ const date=makeDate(year,month,17);
+ while(true){
+  const day=iso(date), monthDay=day.slice(5);
+  const restoredHoliday=date.getUTCFullYear()>=2026&&monthDay==='07-17';
+  if(date.getUTCDay()!==0&&date.getUTCDay()!==6&&!fixedHolidays.has(monthDay)&&!restoredHoliday&&!payrollHolidays.has(day))return date;
+  date.setUTCDate(date.getUTCDate()-1);
+ }
+}
+function periodFor(day){
+ const [year,month]=day.split('-').map(Number);
+ const start=periodStart(year,month-1);
+ return day>=iso(start)?start:periodStart(year,month-2);
+}
+function periodDateLabel(date,includeYear){
+ const value=iso(date);
+ return (includeYear?value:value.slice(5)).replaceAll('-','.')+' ('+weekdays[date.getUTCDay()]+')';
+}
 const today = dates();
-const [year,month,day] = today.split('-').map(Number);
-const anchor = makeDate(year,month-1-(day<17?1:0),17);
+const anchor = periodFor(today);
+
 let cursor= anchor, tab='ledger', view='일일', selectedDay='', person='전체', query='', editing=null, budgetMode=false, photo=null, timer, sharedLedger, state;
 const key = ()=>iso(cursor).slice(0,7);
 const budgetLimits = () => {
  const saved = state.budgets[key()] ?? defaultBudget;
  return categories.map((_, index) => saved[index] ?? 0);
 };
-const end = ()=>makeDate(cursor.getUTCFullYear(),cursor.getUTCMonth()+1,16);
+function end(){
+ const date=periodStart(cursor.getUTCFullYear(),cursor.getUTCMonth()+1);
+ date.setUTCDate(date.getUTCDate()-1);
+ return date;
+}
 const rows = ()=>state.records.filter(r=>r.date>=iso(cursor)&&r.date<=iso(end())).sort((a,b)=>b.date.localeCompare(a.date));
 const sum = (rs,type)=>rs.filter(r=>r.type===type).reduce((n,r)=>n+r.amount,0);
 function notify(message){$('#toast').textContent=message;clearTimeout(timer);timer=setTimeout(()=>$('#toast').textContent='',3000);}
@@ -115,10 +146,15 @@ function fixedForecast(){
  }
  return [...series].filter(([,record])=>record.repeat).map(([id,record])=>{
   const paid=actual.get(id);
+  const sourceStart=periodFor(record.date);
+  const sourceMonth=Number(record.date.slice(5,7))-1;
+  const monthOffset=sourceMonth===sourceStart.getUTCMonth()?0:1;
   const dueDay=Number(record.date.slice(8));
-  const targetMonth=cursor.getUTCMonth()+(dueDay<17?1:0);
+  const targetMonth=cursor.getUTCMonth()+monthOffset;
   const year=cursor.getUTCFullYear();
-  const date=iso(makeDate(year,targetMonth,Math.min(dueDay,makeDate(year,targetMonth+1,0).getUTCDate())));
+  const target=iso(makeDate(year,targetMonth,Math.min(dueDay,makeDate(year,targetMonth+1,0).getUTCDate())));
+  const followsPayday=record.type==='income'&&record.date===iso(sourceStart);
+  const date=followsPayday||target<periodStart?periodStart:target>periodEnd?periodEnd:target;
   return {record,paid,date,amount:paid?.amount??record.amount};
  }).sort((a,b)=>a.date.localeCompare(b.date));
 }
@@ -270,7 +306,8 @@ $('#asset-remove').onclick=async event=>{
 };
 
 function render(){
- $('#period').textContent=iso(cursor).replaceAll('-','.')+' ~ '+iso(end()).slice(5).replace('-','.');
+ const periodEnd=end();
+ $('#period').textContent=periodDateLabel(cursor,true)+' ~ '+periodDateLabel(periodEnd,periodEnd.getUTCFullYear()!==cursor.getUTCFullYear());
  document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-current',String(b.dataset.tab===tab)));
  const rs=rows();
  $('#period-bar').hidden=tab==='assets';
@@ -387,7 +424,7 @@ $('#remove').onclick=async ()=>{
 $('#close').onclick=()=>$('#dialog').close();
 $('#add').onclick=()=>{if(state)openRecord();};
 $('#nav').onclick=e=>{const b=e.target.closest('[data-tab]');if(b&&state){tab=b.dataset.tab;render();}};
-for(const [id,delta] of [['prev',-1],['next',1]])$('#'+id).onclick=()=>{if(state){cursor=makeDate(cursor.getUTCFullYear(),cursor.getUTCMonth()+delta,17);selectedDay='';render();}};
+for(const [id,delta] of [['prev',-1],['next',1]])$('#'+id).onclick=()=>{if(state){cursor=periodStart(cursor.getUTCFullYear(),cursor.getUTCMonth()+delta);selectedDay='';render();}};
 $('#content').onclick=e=>{
  const b=e.target.closest('button');if(!b)return;
  if('assetAdd' in b.dataset){openAsset();return;}

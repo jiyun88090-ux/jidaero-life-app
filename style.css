@@ -119,3 +119,6 @@
  .person-card {padding:9px}
  .person-totals {grid-template-columns:1fr;gap:6px}
 }
+
+#period {text-align:center}
+@media(max-width:400px) {.period {gap:4px} .period button {padding-inline:10px} #period {font-size:.86rem}}
