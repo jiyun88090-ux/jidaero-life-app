@@ -99,3 +99,8 @@
  .brand-title {background:none;aspect-ratio:auto;width:auto}
  .brand-title > span {position:static;width:auto;height:auto;clip-path:none}
 }
+.day-add {min-height:36px;font-weight:700}
+.day-add span {margin-inline-start:4px;color:var(--purple)}
+.day-add:hover {background:var(--yellow)}
+.budget-subheading {margin:16px 0 4px;font-size:1rem}
+#content > .budget-panel + .fixed-panel {margin-top:12px}
