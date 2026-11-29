@@ -251,7 +251,7 @@ function render(){
  $('#period').textContent=iso(cursor).replaceAll('-','.')+' ~ '+iso(end()).slice(5).replace('-','.');
  document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-current',String(b.dataset.tab===tab)));
  const rs=rows();
- $('#period').hidden=tab==='assets';
+ $('#period-bar').hidden=tab==='assets';
  if(tab==='assets'){$('#content').innerHTML=assetsPanel();return;}
  if(tab==='budget'){$('#content').innerHTML=budget(rs)+fixedPanel();return;}
  if(tab==='stats'){$('#content').innerHTML=summary(rs)+stats(rs);return;}
@@ -282,7 +282,7 @@ function openRecord(r, draft=false){
   : [...paymentMethods, account];
  budgetMode=false;editing=draft?null:r?.id??null;photo=r?.photo??null;
  $('#form-title').textContent=editing?'기록 상세':'새 기록';$('#remove').hidden=!editing;$('#error').textContent='';
- $('#fields').innerHTML='<div class="field-grid"><label>유형<select name="type">'+Object.entries(types).map(([k,v])=>'<option value="'+k+'"'+(k===r?.type?' selected':'')+'>'+v+'</option>').join('')+'</select></label><label>금액<input name="amount" type="text" inputmode="numeric" required value="'+formatAmount(String(r?.amount??''))+'"></label><label class="full">거래 이름<input name="title" required maxlength="80" value="'+esc(r?.title)+'"></label><label>날짜<input name="date" type="date" required value="'+esc(r?.date??(key()===iso(anchor).slice(0,7)?today:iso(cursor)))+'"></label><label>항목<select name="category">'+options(categoriesFor(type),categoryFor(type,r?.category))+'</select></label><label>결제한 사람<select name="person">'+personOptions(['아내','남편'],r?.person)+'</select></label><label>계좌·결제수단<select name="account">'+options(accountOptions,account)+'</select></label><label class="full">메모<textarea name="memo" maxlength="500">'+esc(r?.memo)+'</textarea></label><label class="full">사진 첨부<input name="photo" type="file" accept="image/*"></label><div class="full" id="photo-preview">'+(r?img(r,'preview-photo'):'')+'</div><label class="full" id="repeat-field"><span><input style="width:auto;min-height:0" name="repeat" type="checkbox" '+(r?.repeat?'checked':'')+'> 매월 반복 표시</span><small>다음 기간의 고정 수입·지출 예상에 포함돼요.</small></label></div>'+(r?.source?'<p class="note muted">'+esc(r.source)+'</p>':'');
+ $('#fields').innerHTML='<div class="field-grid"><label>유형<select name="type">'+Object.entries(types).map(([k,v])=>'<option value="'+k+'"'+(k===r?.type?' selected':'')+'>'+v+'</option>').join('')+'</select></label><label>금액<input name="amount" type="text" inputmode="numeric" required value="'+formatAmount(String(r?.amount??''))+'"></label><label class="full">거래 이름<input name="title" required maxlength="80" value="'+esc(r?.title)+'"></label><label>날짜<input name="date" type="date" required value="'+esc(r?.date??(key()===iso(anchor).slice(0,7)?today:iso(cursor)))+'"></label><label>항목<select name="category">'+options(categoriesFor(type),categoryFor(type,r?.category))+'</select></label><label>결제한 사람<select name="person">'+personOptions(['아내','남편'],r?.person??state?.defaultPerson)+'</select></label><label>계좌·결제수단<select name="account">'+options(accountOptions,account)+'</select></label><label class="full">메모<textarea name="memo" maxlength="500">'+esc(r?.memo)+'</textarea></label><label class="full">사진 첨부<input name="photo" type="file" accept="image/*"></label><div class="full" id="photo-preview">'+(r?img(r,'preview-photo'):'')+'</div><label class="full" id="repeat-field"><span><input style="width:auto;min-height:0" name="repeat" type="checkbox" '+(r?.repeat?'checked':'')+'> 매월 반복 표시</span><small>다음 기간의 고정 수입·지출 예상에 포함돼요.</small></label></div>'+(r?.source?'<p class="note muted">'+esc(r.source)+'</p>':'');
  updateRecordCategory();
  $('#dialog').showModal();
 }
@@ -381,7 +381,7 @@ $('#content').oninput=e=>{
 };
 $('#content').onchange=e=>{if(e.target.id==='person'){person=e.target.value;render();}};
 async function startSharedLedger(){
- const {connectLedger}=await import('./shared-ledger.js?v=display-names');
+ const {connectLedger}=await import('./shared-ledger.js?v=account-default');
  sharedLedger=await connectLedger({
   showLedger(data){
    state=data;

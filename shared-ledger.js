@@ -67,11 +67,16 @@ export async function connectLedger({showLedger, hideLedger}) {
     login.hidden = !!user;
     message.textContent = user ? '가계부 접근 권한을 확인하고 있어요.' : '허용된 Google 계정으로 로그인하세요.';
     if (!user) return;
-    let names;
+    let names, defaultPerson;
     try {
       const profile = await store.getDocFromServer(store.doc(db, 'ledgerAccess', 'check'));
       const fields = profile.data();
-      if (fields) names = {'아내':fields.first,'남편':fields.second};
+      if (fields) {
+        names = {'아내':fields.first,'남편':fields.second};
+        const email = user.email?.toLowerCase();
+        if (email && email === fields.firstEmail?.toLowerCase()) defaultPerson = '아내';
+        if (email && email === fields.secondEmail?.toLowerCase()) defaultPerson = '남편';
+      }
     } catch (error) {
       if (attempt === generation) fail(error);
       return;
@@ -81,7 +86,7 @@ export async function connectLedger({showLedger, hideLedger}) {
     function publish() {
       if (attempt !== generation || !currentRecords || !currentBudgets) return;
       writable = true;
-      showLedger({records: currentRecords, budgets: currentBudgets, assets: currentAssets, names});
+      showLedger({records: currentRecords, budgets: currentBudgets, assets: currentAssets, names, defaultPerson});
     }
     const listen = (path, apply, optional=false) => store.onSnapshot(path, {includeMetadataChanges:true}, snapshot => {
       if (!snapshot.metadata.fromCache || writable) {
