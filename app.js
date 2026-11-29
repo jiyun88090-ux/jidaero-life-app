@@ -159,17 +159,20 @@ const spendingPeople = [['아내','first'],['남편','second']];
 function personalStats(rs){
  const limits=state.personalBudgets?.[key()]??{};
  const cards=spendingPeople.map(([person,field])=>{
-  const limit=limits[field], spent=sum(rs.filter(r=>r.person===person),'expense');
-  const hasLimit=Number.isSafeInteger(limit);
-  const balance=hasLimit?remaining(spent,limit):'예산 미설정';
-  return '<section class="person-card person-'+field+'"><h3>'+esc(personLabel(person))+'</h3><div class="person-totals"><div><small>쓴 금액</small><strong>'+won(spent)+'</strong></div><div><small>남은 예산</small><strong class="'+(hasLimit&&spent>limit?'over':'')+'">'+balance+'</strong></div></div>'+(hasLimit?'<small>개인 예산 '+won(limit)+'</small>'+bar(spent,limit):'')+'</section>';
+  const own=rs.filter(r=>r.person===person);
+  const income=sum(own,'income'), spent=sum(own,'expense'), balance=income-spent;
+  const limit=limits[field];
+  const budgetNote=Number.isSafeInteger(limit)
+   ? '<br><small>개인 예산 '+won(limit)+' · '+remaining(spent,limit)+'</small>'+bar(spent,limit)
+   : '';
+  return '<section class="person-card person-'+field+'"><h3>'+esc(personLabel(person))+'</h3><div class="person-totals"><div><small>쓴 금액</small><strong>'+won(spent)+'</strong></div><div><small>남은 돈</small><strong class="'+(balance<0?'over':'')+'">'+won(balance)+'</strong></div></div><small>기록한 수입 '+won(income)+'</small>'+budgetNote+'</section>';
  }).join('');
- return '<section class="panel personal-stats"><div class="section-head"><h2>개인별 지출</h2><button type="button" class="subtle" data-action="personal-budget">개인 예산 설정</button></div><p class="note muted">선택한 기간에 기록한 지출을 결제자별로 집계해요.</p><div class="personal-cards">'+cards+'</div></section>';
+ return '<section class="panel personal-stats"><div class="section-head"><h2>개인별 지출</h2><button type="button" class="subtle" data-action="personal-budget">개인 예산 설정</button></div><p class="note muted">남은 돈은 선택한 기간의 개인별 수입에서 지출을 뺀 금액이에요.</p><div class="personal-cards">'+cards+'</div></section>';
 }
 function openPersonalBudget(){
  editing=null;budgetMode='personal';$('#form-title').textContent='개인 예산 설정';$('#remove').hidden=true;$('#error').textContent='';
  const limits=state.personalBudgets?.[key()]??{};
- $('#fields').innerHTML='<p class="note muted">선택한 기간에 각자 쓸 금액을 입력하세요. 비워두면 예산 미설정으로 보여요.</p><div class="budget-fields">'+spendingPeople.map(([person,field])=>'<label>'+esc(personLabel(person))+' <span>(원)</span><input name="'+field+'" type="number" min="0" max="999999999999" step="1" value="'+esc(limits[field])+'"></label>').join('')+'</div>';
+ $('#fields').innerHTML='<p class="note muted">선택한 기간에 각자 쓸 금액을 입력하세요. 비워두면 개인 예산 잔액을 표시하지 않아요.</p><div class="budget-fields">'+spendingPeople.map(([person,field])=>'<label>'+esc(personLabel(person))+' <span>(원)</span><input name="'+field+'" type="number" min="0" max="999999999999" step="1" value="'+esc(limits[field])+'"></label>').join('')+'</div>';
  $('#dialog').showModal();
 }
 
