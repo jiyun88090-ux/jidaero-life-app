@@ -88,7 +88,7 @@
  position:absolute;
  inset:0;
  pointer-events:none;
- --underline-stroke:linear-gradient(173deg,transparent 35%,#8556a3 39% 61%,transparent 65%);
+ --underline-stroke:linear-gradient(173deg,transparent 35%,#000 39% 61%,transparent 65%);
  background-image:var(--underline-stroke),var(--underline-stroke),var(--underline-stroke);
  background-size:8.8% 12%;
  background-position:29.2% 90%,63.9% 90%,87.4% 90%;
